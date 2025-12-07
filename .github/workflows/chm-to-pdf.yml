@@ -1,5 +1,3 @@
-[file name]: .github/workflows/chm-to-pdf.yml
-[file content begin]
 name: CHM to PDF Conversion with Splitting
 
 on:
@@ -127,4 +125,3 @@ jobs:
             echo ""
           done
         fi
-[file content end]

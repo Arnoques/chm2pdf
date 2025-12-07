@@ -1,5 +1,3 @@
-[file name]: .github/scripts/chm2pdf_simple.py
-[file content begin]
 #!/usr/bin/python3
 """
 Simplified CHM to PDF Converter
@@ -344,4 +342,3 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
-[file content end]

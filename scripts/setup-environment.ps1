@@ -1,5 +1,3 @@
-[file name]: .github/scripts/setup-environment.ps1
-[file content begin]
 param(
     [string]$chm_url = ""
 )
@@ -159,4 +157,3 @@ if ($chm_url -ne "" -and $chm_url -ne "''") {
 }
 
 Write-Host "Environment setup completed!" -ForegroundColor Green
-[file content end]

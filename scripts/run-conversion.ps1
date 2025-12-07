@@ -1,5 +1,3 @@
-[file name]: .github/scripts/run-conversion.ps1
-[file content begin]
 param(
     [string]$input_filename = "output",
     [string]$fontsize = "10",
@@ -130,4 +128,3 @@ if ($pdf_files.Count -gt 0) {
     Write-Host "`nLog file: $log_file" -ForegroundColor Gray
     exit 1
 }
-[file content end]

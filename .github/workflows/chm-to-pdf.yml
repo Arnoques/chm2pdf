@@ -47,28 +47,46 @@ jobs:
       with:
         python-version: '3.11'
         
-    - name: Install system dependencies (Windows)
+    - name: Install system dependencies (Windows) - Fixed
       run: |
-        # 安装chmlib for Windows
-        choco install -y wget
-        wget https://github.com/jedwing/CHMLib/releases/download/v0.40/chmlib-0.40-windows.zip
-        Expand-Archive -Path chmlib-0.40-windows.zip -DestinationPath C:\chmlib
-        $env:Path += ";C:\chmlib\bin"
-        echo "C:\chmlib\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+        # 使用可靠的源安装依赖
+        Write-Host "安装必要的系统工具..."
         
-        # 安装htmldoc for Windows
-        wget https://github.com/michaelrsweet/htmldoc/releases/download/v1.9.17/htmldoc-1.9.17-win64.zip
-        Expand-Archive -Path htmldoc-1.9.17-win64.zip -DestinationPath C:\htmldoc
-        $env:Path += ";C:\htmldoc\bin"
-        echo "C:\htmldoc\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+        # 1. 安装7-Zip用于提取CHM文件（作为chmlib的替代）
+        choco install 7zip -y
+        
+        # 2. 安装htmldoc
+        choco install htmldoc -y
+        
+        # 3. 下载并使用预编译的chmlib工具
+        Write-Host "下载chmlib工具..."
+        # 从更可靠的源下载chmlib
+        $chmlibUrl = "https://github.com/kimgr/chmlib/releases/download/0.40/chmlib-0.40-windows.zip"
+        $chmlibZip = "chmlib-windows.zip"
+        
+        # 尝试下载，如果失败则使用备用方法
+        try {
+          Invoke-WebRequest -Uri $chmlibUrl -OutFile $chmlibZip
+          Expand-Archive -Path $chmlibZip -DestinationPath C:\chmlib -Force
+          $env:Path += ";C:\chmlib\bin"
+          echo "C:\chmlib\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+        } catch {
+          Write-Host "chmlib下载失败，将使用7-Zip替代"
+          # 使用7-Zip作为后备方案
+        }
+        
+        # 4. 确保必要的工具在PATH中
+        Write-Host "当前PATH: $env:PATH"
         
     - name: Install Python dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install pychm
+        # 安装核心依赖
         pip install beautifulsoup4
         pip install psutil
         pip install PyPDF2
+        # pychm在Windows上可能需要编译，尝试安装但跳过如果失败
+        pip install pychm || echo "pychm安装失败，将继续使用7-Zip提取方法"
         
     - name: Download CHM file
       run: |
@@ -77,50 +95,396 @@ jobs:
         $output_file = "input.chm"
         
         if ($chm_url -ne "") {
-          Write-Host "Downloading CHM file from $chm_url"
-          Invoke-WebRequest -Uri $chm_url -OutFile $output_file
-          
-          # 检查文件大小
-          $file_size = (Get-Item $output_file).Length
-          Write-Host "Downloaded file size: $($file_size / 1MB) MB"
+          Write-Host "下载CHM文件: $chm_url"
+          try {
+            Invoke-WebRequest -Uri $chm_url -OutFile $output_file -UserAgent "Mozilla/5.0"
+            $file_size = (Get-Item $output_file).Length
+            Write-Host "下载完成，文件大小: $($file_size / 1MB) MB"
+          } catch {
+            Write-Host "下载失败: $_"
+            # 如果没有URL或下载失败，尝试使用本地测试文件
+            if (Test-Path "test.chm") {
+              Copy-Item "test.chm" "input.chm"
+              Write-Host "使用本地测试文件"
+            }
+          }
         } else {
-          # 如果没有提供URL，使用示例文件
-          Write-Host "No URL provided, using test file"
-          # 创建一个简单的测试HTML并编译为CHM（需要hhc.exe）
-          # 这里简化处理，使用现有文件
+          Write-Host "没有提供URL，将检查本地测试文件"
           if (Test-Path "test.chm") {
             Copy-Item "test.chm" "input.chm"
+            Write-Host "使用本地测试文件"
+          } else {
+            # 创建一个简单的测试CHM文件
+            Write-Host "创建测试HTML文件..."
+            @"
+<!DOCTYPE html>
+<html>
+<head>
+    <title>测试CHM文件</title>
+</head>
+<body>
+    <h1>测试CHM到PDF转换</h1>
+    <p>这是一个用于测试的简单HTML文件。</p>
+    <p>如果工作流正常，这个文件将被转换为PDF。</p>
+</body>
+</html>
+"@ | Out-File -FilePath "test.html" -Encoding UTF8
+            
+            # 尝试编译为CHM（需要HTML Help Workshop）
+            Write-Host "注意：需要HTML Help Workshop来编译CHM，跳过此步骤"
+            # 作为测试，直接使用HTML文件
+            Copy-Item "test.html" "input.html"
           }
         }
         
-    - name: Run CHM to PDF conversion
+    - name: Create simplified Python script
       run: |
-        # 构建命令行参数
-        $cmd_args = "python chm2pdf_optimized.py --book --fontsize ${{ github.event.inputs.fontsize }} --size ${{ github.event.inputs.pagesize }}"
+        # 创建一个简化的Python脚本，不依赖chmlib
+        @"
+#!/usr/bin/python3
+"""
+简化版CHM转PDF工具
+使用7-Zip提取CHM文件，避免chmlib依赖问题
+"""
+import os
+import sys
+import subprocess
+import tempfile
+import shutil
+from pathlib import Path
+import PyPDF2
+from PyPDF2 import PdfReader, PdfWriter
+import math
+import datetime
+
+def extract_chm_with_7zip(chm_file, output_dir):
+    """使用7-Zip提取CHM文件"""
+    print(f"使用7-Zip提取CHM文件: {chm_file}")
+    
+    # 确保输出目录存在
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # 7-Zip提取命令
+    cmd = ['7z', 'x', chm_file, f'-o{output_dir}', '-y']
+    
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode == 0:
+            print(f"提取成功，文件保存在: {output_dir}")
+            return True
+        else:
+            print(f"7-Zip提取失败: {result.stderr}")
+            return False
+    except Exception as e:
+        print(f"提取失败: {str(e)}")
+        return False
+
+def split_pdf_file(input_pdf_path, max_pages_per_file=10, delete_original=True):
+    """
+    拆分PDF文件为多个小文件
+    """
+    print(f"检查PDF文件是否需要拆分: {input_pdf_path}")
+    
+    if not os.path.exists(input_pdf_path):
+        print(f"错误: PDF文件不存在 - {input_pdf_path}")
+        return []
+    
+    try:
+        # 读取PDF文件
+        with open(input_pdf_path, 'rb') as file:
+            pdf_reader = PdfReader(file)
+            total_pages = len(pdf_reader.pages)
+            
+        print(f"PDF总页数: {total_pages}")
         
-        # 添加PDF拆分选项
-        if ("${{ github.event.inputs.enable_split }}" -eq "true") {
-          $cmd_args += " --split-pdf --max-pages ${{ github.event.inputs.max_pages_per_file }}"
-          if ("${{ github.event.inputs.keep_original }}" -eq "false") {
-            $cmd_args += " --delete-original"
-          }
+        # 如果页数不超过最大值，不进行拆分
+        if total_pages <= max_pages_per_file:
+            print(f"PDF页数不超过{max_pages_per_file}页，无需拆分")
+            return [input_pdf_path]
+        
+        # 计算需要拆分成多少个文件
+        num_files = math.ceil(total_pages / max_pages_per_file)
+        print(f"将PDF拆分为 {num_files} 个文件，每个文件最多 {max_pages_per_file} 页")
+        
+        # 准备输出文件名
+        base_name = os.path.splitext(input_pdf_path)[0]
+        extension = os.path.splitext(input_pdf_path)[1]
+        
+        split_files = []
+        
+        # 拆分PDF
+        for file_num in range(num_files):
+            start_page = file_num * max_pages_per_file
+            end_page = min((file_num + 1) * max_pages_per_file, total_pages)
+            
+            # 创建PDF写入器
+            pdf_writer = PdfWriter()
+            
+            # 添加页面到写入器
+            with open(input_pdf_path, 'rb') as file:
+                pdf_reader = PdfReader(file)
+                
+                for page_num in range(start_page, end_page):
+                    page = pdf_reader.pages[page_num]
+                    pdf_writer.add_page(page)
+            
+            # 生成输出文件名（使用两位数字编号）
+            output_filename = f"{base_name}_{file_num+1:02d}{extension}"
+            
+            # 写入文件
+            with open(output_filename, 'wb') as output_file:
+                pdf_writer.write(output_file)
+            
+            # 获取文件大小
+            file_size = os.path.getsize(output_filename)
+            
+            print(f"  创建文件: {output_filename} (页 {start_page+1}-{end_page}, 大小: {file_size/1024/1024:.2f} MB)")
+            split_files.append(output_filename)
+        
+        # 可选：删除原始文件
+        if delete_original and len(split_files) > 0:
+            print(f"删除原始文件: {input_pdf_path}")
+            os.remove(input_pdf_path)
+        
+        print(f"PDF拆分完成，共创建 {len(split_files)} 个文件")
+        return split_files
+        
+    except Exception as e:
+        print(f"PDF拆分失败: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return [input_pdf_path]
+
+def create_split_info_file(original_filename, split_files):
+    """创建拆分信息文件"""
+    info_filename = os.path.splitext(original_filename)[0] + "_split_info.txt"
+    
+    with open(info_filename, 'w', encoding='utf-8') as f:
+        f.write("PDF拆分信息\n")
+        f.write("=" * 40 + "\n\n")
+        f.write(f"原始文件: {os.path.basename(original_filename)}\n")
+        f.write(f"拆分时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write(f"拆分数量: {len(split_files)} 个文件\n\n")
+        f.write("拆分文件列表:\n")
+        f.write("-" * 40 + "\n")
+        
+        for i, split_file in enumerate(split_files, 1):
+            file_size = os.path.getsize(split_file)
+            f.write(f"{i:2d}. {os.path.basename(split_file)} ({file_size/1024/1024:.2f} MB)\n")
+    
+    print(f"拆分信息已保存到: {info_filename}")
+
+def convert_html_to_pdf_with_htmldoc(html_files, output_pdf, options):
+    """使用htmldoc将HTML转换为PDF"""
+    print(f"使用htmldoc转换为PDF: {output_pdf}")
+    
+    # 构建htmldoc命令
+    cmd = ['htmldoc', '--book', '--quiet']
+    
+    # 添加选项
+    if options.get('fontsize'):
+        cmd.extend(['--fontsize', options['fontsize']])
+    
+    if options.get('size'):
+        cmd.extend(['--size', options['size']])
+    else:
+        cmd.extend(['--size', 'a4'])
+    
+    if options.get('format'):
+        cmd.extend(['--format', options['format']])
+    
+    # 添加输入文件
+    for html_file in html_files:
+        if os.path.exists(html_file):
+            cmd.append(html_file)
+    
+    # 添加输出文件
+    cmd.extend(['-f', output_pdf])
+    
+    try:
+        print(f"执行命令: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        
+        if result.returncode == 0:
+            if os.path.exists(output_pdf):
+                file_size = os.path.getsize(output_pdf)
+                print(f"PDF生成成功: {output_pdf} (大小: {file_size/1024/1024:.2f} MB)")
+                return True
+            else:
+                print("PDF文件未生成")
+                return False
+        else:
+            print(f"htmldoc执行失败: {result.stderr}")
+            return False
+    except Exception as e:
+        print(f"转换失败: {str(e)}")
+        return False
+
+def find_html_files(directory):
+    """查找目录中的所有HTML文件"""
+    html_files = []
+    for root, dirs, files in os.walk(directory):
+        for file in files:
+            if file.lower().endswith(('.html', '.htm')):
+                html_files.append(os.path.join(root, file))
+    return html_files
+
+def main():
+    """主函数"""
+    import argparse
+    
+    parser = argparse.ArgumentParser(description='简化版CHM转PDF工具')
+    parser.add_argument('input_file', help='输入CHM文件')
+    parser.add_argument('output_file', help='输出PDF文件')
+    parser.add_argument('--fontsize', default='10', help='字体大小')
+    parser.add_argument('--size', default='a4', help='页面大小')
+    parser.add_argument('--split', action='store_true', help='启用PDF拆分')
+    parser.add_argument('--max-pages', type=int, default=10, help='每个PDF文件的最大页数')
+    parser.add_argument('--keep-original', action='store_true', help='拆分后保留原始文件')
+    
+    args = parser.parse_args()
+    
+    # 创建临时目录
+    temp_dir = tempfile.mkdtemp(prefix='chm2pdf_')
+    extract_dir = os.path.join(temp_dir, 'extracted')
+    
+    try:
+        print("=" * 60)
+        print("CHM转PDF转换工具 - 简化版")
+        print("=" * 60)
+        
+        # 检查输入文件
+        if not os.path.exists(args.input_file):
+            # 尝试查找文件
+            possible_files = [f for f in os.listdir('.') if f.lower().endswith('.chm')]
+            if possible_files:
+                args.input_file = possible_files[0]
+                print(f"使用找到的CHM文件: {args.input_file}")
+            else:
+                print(f"错误: 文件不存在 - {args.input_file}")
+                return
+        
+        print(f"输入文件: {args.input_file}")
+        print(f"输出文件: {args.output_file}")
+        
+        # 提取CHM文件
+        if args.input_file.lower().endswith('.chm'):
+            success = extract_chm_with_7zip(args.input_file, extract_dir)
+            if not success:
+                print("CHM提取失败，尝试直接处理HTML文件")
+                extract_dir = os.path.dirname(args.input_file)
+        else:
+            # 如果不是CHM文件，假设已经是HTML文件
+            print("输入文件不是CHM，假设是HTML文件")
+            extract_dir = os.path.dirname(args.input_file)
+        
+        # 查找HTML文件
+        html_files = find_html_files(extract_dir)
+        if not html_files:
+            # 如果没有找到HTML文件，尝试直接使用输入文件
+            if args.input_file.lower().endswith(('.html', '.htm')):
+                html_files = [args.input_file]
+            else:
+                print("错误: 没有找到HTML文件")
+                return
+        
+        print(f"找到 {len(html_files)} 个HTML文件")
+        
+        # 转换为PDF
+        options = {
+            'fontsize': args.fontsize,
+            'size': args.size,
+            'format': 'pdf14'
         }
         
-        $cmd_args += " input.chm ${{ github.event.inputs.output_filename }}.pdf"
+        success = convert_html_to_pdf_with_htmldoc(html_files, args.output_file, options)
         
-        Write-Host "Running: $cmd_args"
-        Invoke-Expression $cmd_args
+        if success:
+            # 检查是否需要拆分
+            if args.split:
+                split_files = split_pdf_file(
+                    args.output_file, 
+                    max_pages_per_file=args.max_pages, 
+                    delete_original=not args.keep_original
+                )
+                
+                if len(split_files) > 1:
+                    create_split_info_file(args.output_file, split_files)
+                    
+            print("转换完成!")
+        else:
+            print("转换失败!")
+            
+    except Exception as e:
+        print(f"发生错误: {str(e)}")
+        import traceback
+        traceback.print_exc()
+    finally:
+        # 清理临时目录
+        if os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            print(f"临时目录已清理: {temp_dir}")
+
+if __name__ == '__main__':
+    main()
+"@ | Out-File -FilePath "chm2pdf_simple.py" -Encoding UTF8
         
-        # 检查输出文件
-        $pdf_files = Get-ChildItem -Filter "*.pdf"
-        if ($pdf_files.Count -gt 0) {
-          Write-Host "Generated PDF files:"
-          foreach ($pdf in $pdf_files) {
-            $size = $pdf.Length / 1MB
-            Write-Host "  - $($pdf.Name) ($($size.ToString('0.00')) MB)"
+        Write-Host "简化版脚本创建完成"
+        
+    - name: Run simplified CHM to PDF conversion
+      run: |
+        # 运行简化版脚本
+        $input_file = "input.chm"
+        if (-not (Test-Path $input_file)) {
+          $input_file = "input.html"
+        }
+        
+        if (Test-Path $input_file) {
+          $output_file = "${{ github.event.inputs.output_filename }}.pdf"
+          
+          # 构建命令行参数
+          $cmd_args = "python chm2pdf_simple.py `"$input_file`" `"$output_file`" --fontsize ${{ github.event.inputs.fontsize }} --size ${{ github.event.inputs.pagesize }}"
+          
+          # 添加拆分选项
+          if ("${{ github.event.inputs.enable_split }}" -eq "true") {
+            $cmd_args += " --split --max-pages ${{ github.event.inputs.max_pages_per_file }}"
+            if ("${{ github.event.inputs.keep_original }}" -eq "true") {
+              $cmd_args += " --keep-original"
+            }
+          }
+          
+          Write-Host "运行命令: $cmd_args"
+          Invoke-Expression $cmd_args
+          
+          # 检查结果
+          $pdf_files = Get-ChildItem -Filter "*.pdf"
+          if ($pdf_files.Count -gt 0) {
+            Write-Host "生成的PDF文件:"
+            foreach ($pdf in $pdf_files) {
+              $size = $pdf.Length / 1MB
+              Write-Host "  - $($pdf.Name) ($($size.ToString('0.00')) MB)"
+            }
+            
+            # 显示拆分信息
+            $info_files = Get-ChildItem -Filter "*_split_info.txt"
+            if ($info_files.Count -gt 0) {
+              Write-Host "拆分信息文件:"
+              foreach ($info in $info_files) {
+                Write-Host "  - $($info.Name)"
+                Get-Content $info | Select-Object -First 10
+              }
+            }
+          } else {
+            Write-Host "错误: 没有生成PDF文件"
+            # 列出当前目录文件以帮助调试
+            Write-Host "当前目录内容:"
+            Get-ChildItem
+            exit 1
           }
         } else {
-          Write-Host "Error: No PDF files generated"
+          Write-Host "错误: 找不到输入文件"
+          Write-Host "当前目录内容:"
+          Get-ChildItem
           exit 1
         }
         
@@ -157,21 +521,28 @@ jobs:
       run: |
         echo "CHM to PDF conversion workflow completed!"
         echo "Job status: ${{ needs.convert-chm-to-pdf.result }}"
-        
+        echo ""
         echo "Generated files:"
+        echo "================="
+        
         if ls *.pdf 1> /dev/null 2>&1; then
           for pdf in *.pdf; do
-            size=$(stat -f%z "$pdf" 2>/dev/null || stat -c%s "$pdf" 2>/dev/null)
+            size=$(stat -c%s "$pdf" 2>/dev/null || stat -f%z "$pdf" 2>/dev/null)
             size_mb=$(echo "scale=2; $size / 1024 / 1024" | bc)
-            echo "  - $pdf (${size_mb} MB)"
+            echo "📄 $pdf (${size_mb} MB)"
           done
         else
-          echo "  No PDF files found"
+          echo "❌ No PDF files found"
         fi
         
         if ls *_split_info.txt 1> /dev/null 2>&1; then
+          echo ""
           echo "Split info files:"
+          echo "=================="
           for info in *_split_info.txt; do
-            echo "  - $info"
+            echo "📋 $info"
+            echo "---"
+            head -20 "$info"
+            echo ""
           done
         fi

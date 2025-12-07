@@ -1,0 +1,85 @@
+name: CHM to PDF Converter
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'input/**/*.chm'
+#  schedule:
+    # 每天运行一次，检查是否有新文件
+#    - cron: '0 2 * * *'
+
+env:
+  INPUT_DIR: 'input'
+  OUTPUT_DIR: 'output'
+  TEMP_DIR: 'temp'
+  CHM_CONVERT_SCRIPT: 'scripts/chm-convert.sh'
+  SPLIT_PDF_SCRIPT: 'scripts/split-pdf.sh'
+  FIND_CHM_SCRIPT: 'scripts/find-chm.sh'
+
+jobs:
+  convert-chm:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Create directories
+      run: |
+        mkdir -p ${{ env.INPUT_DIR }}
+        mkdir -p ${{ env.OUTPUT_DIR }}
+        mkdir -p ${{ env.TEMP_DIR }}
+    
+    - name: Setup environment and install dependencies
+      run: |
+        sudo apt-get update
+        # 安装CHM阅读和转换工具
+        sudo apt-get install -y chmsee xchm
+        # 安装HTML转PDF工具（使用wkhtmltopdf处理大文件）
+        sudo apt-get install -y wkhtmltopdf
+        # 安装PDF处理工具
+        sudo apt-get install -y poppler-utils ghostscript pdftk
+        # 安装压缩解压工具
+        sudo apt-get install -y p7zip-full
+        # 安装Python依赖（用于精确分页）
+        pip3 install PyPDF2
+        
+        # 设置中文支持（如果需要）
+        sudo apt-get install -y fonts-wqy-zenhei
+    
+    - name: Make scripts executable
+      run: |
+        chmod +x ${{ env.CHM_CONVERT_SCRIPT }}
+        chmod +x ${{ env.SPLIT_PDF_SCRIPT }}
+        chmod +x ${{ env.FIND_CHM_SCRIPT }}
+    
+    - name: Find CHM files
+      id: find-chm
+      run: |
+        echo "Looking for CHM files in ${{ env.INPUT_DIR }}..."
+        ${{ github.workspace }}/${{ env.FIND_CHM_SCRIPT }}
+        echo "CHM_FILES=$(cat ${{ env.TEMP_DIR }}/chm_files.txt)" >> $GITHUB_OUTPUT
+    
+    - name: Process CHM files
+      if: steps.find-chm.outputs.CHM_FILES != ''
+      run: |
+        echo "Processing CHM files..."
+        while IFS= read -r chm_file || [[ -n "$chm_file" ]]; do
+          echo "Processing: $chm_file"
+          ${{ github.workspace }}/${{ env.CHM_CONVERT_SCRIPT }} "$chm_file"
+        done < "${{ env.TEMP_DIR }}/chm_files.txt"
+    
+    - name: Upload output files
+      if: success()
+      uses: actions/upload-artifact@main
+      with:
+        name: converted-pdfs
+        path: ${{ env.OUTPUT_DIR }}/
+        retention-days: 7
+    
+    - name: Cleanup temporary files
+      if: always()
+      run: |
+        rm -rf ${{ env.TEMP_DIR }}/*
+        echo "Cleanup completed"

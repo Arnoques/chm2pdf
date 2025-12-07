@@ -34,16 +34,43 @@ if [ "$CHM_FILE_SIZE" -gt $((MAX_FILE_SIZE_MB * 1024 * 1024)) ]; then
     echo "Using optimized conversion method..."
 fi
 
-# 方法1：尝试使用chm2pdf（适用于小文件）
-convert_chm2pdf() {
-    echo "Method 1: Using chm2pdf..."
-    if command -v chm2pdf &> /dev/null; then
-        chm2pdf --output "${PDF_OUTPUT}" "$CHM_FILE" && return 0
+# 方法1：使用Calibre的ebook-convert（最可靠）
+convert_with_calibre() {
+    echo "Method 1: Using Calibre's ebook-convert..."
+    if command -v ebook-convert &> /dev/null; then
+        echo "Converting with ebook-convert..."
+        # 使用Calibre转换，添加额外参数处理大文件
+        ebook-convert "$CHM_FILE" "$PDF_OUTPUT" \
+            --paper-size a4 \
+            --pdf-page-margin-left 10 \
+            --pdf-page-margin-right 10 \
+            --pdf-page-margin-top 15 \
+            --pdf-page-margin-bottom 15 \
+            --pdf-default-font-size 12 \
+            --pdf-mono-font-size 12 \
+            --pdf-sans-family "WenQuanYi Zen Hei" \
+            --embed-all-fonts \
+            --subset-embedded-fonts \
+            --pdf-add-toc \
+            --toc-threshold 0 \
+            --linearize-tables \
+            --unwrap-lines \
+            --preserve-cover-aspect-ratio
+        
+        if [ $? -eq 0 ] && [ -f "$PDF_OUTPUT" ] && [ -s "$PDF_OUTPUT" ]; then
+            echo "Calibre conversion successful"
+            return 0
+        else
+            echo "Calibre conversion failed or produced empty file"
+            return 1
+        fi
+    else
+        echo "ebook-convert not found"
+        return 1
     fi
-    return 1
 }
 
-# 方法2：使用7z解压后通过wkhtmltopdf转换（推荐用于大文件）
+# 方法2：使用7z解压后通过wkhtmltopdf转换（备用方法）
 convert_via_html() {
     echo "Method 2: Extracting CHM and converting HTML to PDF..."
     
@@ -51,157 +78,217 @@ convert_via_html() {
     echo "Extracting CHM file..."
     7z x "$CHM_FILE" -o"${WORK_DIR}/extracted" -y > /dev/null 2>&1
     
-    # 查找主HTML文件（通常是index.html或default.html）
-    MAIN_HTML=""
-    for html_file in "${WORK_DIR}/extracted"/*.html "${WORK_DIR}/extracted"/*.htm; do
-        if [[ -f "$html_file" ]]; then
-            filename=$(basename "$html_file")
-            if [[ "$filename" =~ ^(index|default|start|main|content)\.(html|htm)$ ]]; then
-                MAIN_HTML="$html_file"
-                break
-            fi
-        fi
-    done
-    
-    # 如果没有找到特定名称的文件，找第一个HTML文件
-    if [ -z "$MAIN_HTML" ]; then
-        for html_file in "${WORK_DIR}/extracted"/*.html "${WORK_DIR}/extracted"/*.htm; do
-            if [[ -f "$html_file" ]]; then
-                MAIN_HTML="$html_file"
-                break
+    # 查找主HTML文件
+    find_main_html() {
+        local dir="$1"
+        # 先尝试找常见的索引文件
+        local candidates=(
+            "$dir/index.html" "$dir/index.htm"
+            "$dir/default.html" "$dir/default.htm"
+            "$dir/start.html" "$dir/start.htm"
+            "$dir/main.html" "$dir/main.htm"
+            "$dir/contents.html" "$dir/contents.htm"
+        )
+        
+        for candidate in "${candidates[@]}"; do
+            if [ -f "$candidate" ]; then
+                echo "$candidate"
+                return 0
             fi
         done
-    fi
+        
+        # 如果没有找到，找第一个HTML文件
+        local first_html=$(find "$dir" -maxdepth 1 -name "*.html" -o -name "*.htm" | head -1)
+        if [ -n "$first_html" ]; then
+            echo "$first_html"
+            return 0
+        fi
+        
+        return 1
+    }
+    
+    # 查找HTML文件
+    MAIN_HTML=$(find_main_html "${WORK_DIR}/extracted")
     
     if [ -n "$MAIN_HTML" ]; then
         echo "Main HTML found: $(basename "$MAIN_HTML")"
         
-        # 生成目录页面
-        create_toc "${WORK_DIR}/extracted" "${WORK_DIR}/toc.html"
+        # 创建Python脚本来处理转换
+        cat > "${WORK_DIR}/convert_html.py" << 'EOF'
+import os
+import sys
+import subprocess
+from pathlib import Path
+
+def convert_html_to_pdf(html_file, pdf_output, work_dir):
+    """使用wkhtmltopdf转换HTML到PDF"""
+    
+    # 创建目录页面
+    toc_html = os.path.join(work_dir, "toc.html")
+    
+    with open(toc_html, 'w', encoding='utf-8') as f:
+        f.write('''<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Table of Contents</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        h1 { color: #333; }
+        .toc { margin: 20px 0; }
+        .page { page-break-after: always; }
+    </style>
+</head>
+<body>
+    <h1>Table of Contents</h1>
+    <div class="toc">
+        <p>This document was converted from CHM format.</p>
+        <p>Main content starts on next page.</p>
+    </div>
+    <div class="page"></div>
+</body>
+</html>''')
+    
+    # 使用wkhtmltopdf转换
+    cmd = [
+        'wkhtmltopdf',
+        '--enable-local-file-access',
+        '--page-size', 'A4',
+        '--margin-top', '15mm',
+        '--margin-bottom', '15mm',
+        '--margin-left', '10mm',
+        '--margin-right', '10mm',
+        '--encoding', 'UTF-8',
+        '--quiet',
+        toc_html,
+        html_file,
+        pdf_output
+    ]
+    
+    try:
+        result = subprocess.run(cmd, check=True, capture_output=True, text=True)
+        print("wkhtmltopdf output:", result.stdout)
+        if result.stderr:
+            print("wkhtmltopdf errors:", result.stderr)
+        return True
+    except subprocess.CalledProcessError as e:
+        print(f"wkhtmltopdf failed: {e}")
+        print("STDOUT:", e.stdout)
+        print("STDERR:", e.stderr)
+        return False
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        print("Usage: python convert_html.py <html_file> <pdf_output> <work_dir>")
+        sys.exit(1)
+    
+    html_file = sys.argv[1]
+    pdf_output = sys.argv[2]
+    work_dir = sys.argv[3]
+    
+    if convert_html_to_pdf(html_file, pdf_output, work_dir):
+        print("HTML conversion successful")
+    else:
+        print("HTML conversion failed")
+        sys.exit(1)
+EOF
         
-        # 使用wkhtmltopdf转换（优化大文件处理）
-        echo "Converting HTML to PDF..."
-        wkhtmltopdf \
-            --enable-local-file-access \
-            --page-size A4 \
-            --margin-top 15mm \
-            --margin-bottom 15mm \
-            --margin-left 10mm \
-            --margin-right 10mm \
-            --encoding UTF-8 \
-            --quiet \
-            "${WORK_DIR}/toc.html" \
-            "${PDF_OUTPUT}"
-        
-        return 0
+        # 运行Python转换脚本
+        python3 "${WORK_DIR}/convert_html.py" "$MAIN_HTML" "$PDF_OUTPUT" "$WORK_DIR"
+        return $?
     else
         echo "No HTML files found in extracted CHM"
         return 1
     fi
 }
 
-# 方法3：使用Python脚本转换
+# 方法3：使用Python的pychm库（如果可用）
 convert_via_python() {
     echo "Method 3: Using Python for conversion..."
     
-    # 创建Python转换脚本
-    cat > "${WORK_DIR}/convert.py" << 'EOF'
+    # 安装pychm（如果可用）
+    pip3 install pychm || echo "pychm not available, skipping..."
+    
+    cat > "${WORK_DIR}/convert_python.py" << 'EOF'
 import os
 import sys
-import subprocess
 import tempfile
-from pathlib import Path
+import subprocess
 
-def convert_chm_to_pdf(chm_path, pdf_path):
-    """使用多种方法尝试转换CHM到PDF"""
+def convert_chm_with_python(chm_path, pdf_path):
+    """使用Python尝试转换CHM"""
     
-    # 方法1: 使用ebook-convert (Calibre)
+    # 尝试使用7z解压然后找HTML文件
+    temp_dir = tempfile.mkdtemp(prefix="chm_extract_")
+    
     try:
-        print("Trying ebook-convert...")
-        subprocess.run(['ebook-convert', chm_path, pdf_path], 
+        # 解压CHM
+        subprocess.run(['7z', 'x', chm_path, f'-o{temp_dir}', '-y'], 
                       check=True, capture_output=True)
-        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+        
+        # 查找HTML文件
+        html_files = []
+        for root, dirs, files in os.walk(temp_dir):
+            for file in files:
+                if file.lower().endswith(('.html', '.htm')):
+                    html_files.append(os.path.join(root, file))
+        
+        if html_files:
+            print(f"Found {len(html_files)} HTML files")
+            # 用wkhtmltopdf转换第一个HTML文件
+            first_html = html_files[0]
+            cmd = [
+                'wkhtmltopdf',
+                '--enable-local-file-access',
+                '--page-size', 'A4',
+                '--margin-top', '15mm',
+                '--margin-bottom', '15mm',
+                '--margin-left', '10mm',
+                '--margin-right', '10mm',
+                '--encoding', 'UTF-8',
+                '--quiet',
+                first_html,
+                pdf_path
+            ]
+            
+            subprocess.run(cmd, check=True)
             return True
-    except:
-        pass
-    
-    # 方法2: 使用pychm
-    try:
-        import pychm
-        print("Trying pychm...")
-        # 这里需要根据pychm的API实现
-    except:
-        pass
+    except Exception as e:
+        print(f"Python conversion error: {e}")
+    finally:
+        # 清理临时文件
+        import shutil
+        shutil.rmtree(temp_dir, ignore_errors=True)
     
     return False
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        print("Usage: python convert.py <input.chm> <output.pdf>")
+        print("Usage: python convert_python.py <input.chm> <output.pdf>")
         sys.exit(1)
     
     chm_file = sys.argv[1]
     pdf_file = sys.argv[2]
     
-    if convert_chm_to_pdf(chm_file, pdf_file):
-        print(f"Successfully converted to {pdf_file}")
+    if convert_chm_with_python(chm_file, pdf_file):
+        print("Python conversion successful")
     else:
-        print("Conversion failed")
+        print("Python conversion failed")
         sys.exit(1)
 EOF
     
-    python3 "${WORK_DIR}/convert.py" "$CHM_FILE" "$PDF_OUTPUT"
+    python3 "${WORK_DIR}/convert_python.py" "$CHM_FILE" "$PDF_OUTPUT"
     return $?
-}
-
-# 创建目录页面函数
-create_toc() {
-    local extracted_dir="$1"
-    local toc_file="$2"
-    
-    cat > "$toc_file" << 'EOF'
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>CHM Document</title>
-    <style>
-        body { font-family: Arial, sans-serif; margin: 40px; }
-        h1 { color: #333; }
-        ul { list-style-type: none; padding-left: 20px; }
-        li { margin: 10px 0; }
-        a { color: #0066cc; text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .toc-item { margin: 5px 0; }
-    </style>
-</head>
-<body>
-    <h1>Table of Contents</h1>
-    <div id="toc">
-EOF
-    
-    # 查找所有HTML文件并添加到目录
-    find "$extracted_dir" -name "*.html" -o -name "*.htm" | sort | while read -r html_file; do
-        title=$(basename "$html_file")
-        relative_path=$(realpath --relative-to="$extracted_dir" "$html_file")
-        echo "        <div class='toc-item'><a href='file://$html_file'>$title</a></div>" >> "$toc_file"
-    done
-    
-    cat >> "$toc_file" << 'EOF'
-    </div>
-</body>
-</html>
-EOF
 }
 
 # 主转换流程
 echo "Starting conversion process..."
 
 # 按顺序尝试不同的转换方法
-if convert_via_html; then
+if convert_with_calibre; then
+    echo "Conversion successful using Calibre"
+elif convert_via_html; then
     echo "Conversion successful using HTML method"
-elif convert_chm2pdf; then
-    echo "Conversion successful using chm2pdf"
 elif convert_via_python; then
     echo "Conversion successful using Python"
 else
@@ -217,12 +304,25 @@ if [ -f "$PDF_OUTPUT" ] && [ -s "$PDF_OUTPUT" ]; then
     echo "PDF size: $((PDF_SIZE / 1024)) KB"
     
     # 检查页数并决定是否分割
-    PAGE_COUNT=$(pdfinfo "$PDF_OUTPUT" 2>/dev/null | grep "Pages:" | awk '{print $2}')
-    if [ -z "$PAGE_COUNT" ]; then
-        PAGE_COUNT=$(pdftk "$PDF_OUTPUT" dump_data 2>/dev/null | grep NumberOfPages | awk '{print $2}')
+    if command -v pdfinfo &> /dev/null; then
+        PAGE_COUNT=$(pdfinfo "$PDF_OUTPUT" 2>/dev/null | grep "Pages:" | awk '{print $2}')
     fi
     
-    if [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt 10 ]; then
+    if [ -z "$PAGE_COUNT" ]; then
+        # 尝试使用Python获取页数
+        python3 -c "
+import PyPDF2
+try:
+    with open('$PDF_OUTPUT', 'rb') as f:
+        pdf = PyPDF2.PdfReader(f)
+        print(len(pdf.pages))
+except:
+    print('0')
+        " > "${WORK_DIR}/page_count.txt"
+        PAGE_COUNT=$(cat "${WORK_DIR}/page_count.txt")
+    fi
+    
+    if [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt 10 ] 2>/dev/null; then
         echo "PDF has $PAGE_COUNT pages (more than 10), splitting..."
         "${WORKSPACE}/scripts/split-pdf.sh" "$PDF_OUTPUT"
     else

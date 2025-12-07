@@ -1,5 +1,3 @@
-[file name]: .github/scripts/install-dependencies.ps1
-[file content begin]
 # 安装系统依赖
 Write-Host "Installing system dependencies..." -ForegroundColor Green
 
@@ -56,4 +54,3 @@ if (-not $result) {
 }
 
 Write-Host "`nSystem dependencies installation completed!" -ForegroundColor Green
-[file content end]

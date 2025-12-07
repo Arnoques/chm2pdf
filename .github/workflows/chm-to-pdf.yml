@@ -13,7 +13,9 @@ env:
   INPUT_DIR: 'input'
   OUTPUT_DIR: 'output'
   TEMP_DIR: 'temp'
-  CHM_CONVERT_SCRIPT: 'scripts/chm-convert.sh'
+  CHM_CONVERT_SCRIPT: 'scripts/chm-convert.sh'  # 使用完整转换脚本
+  # 或者使用简化版本：
+  # CHM_CONVERT_SCRIPT: 'scripts/chm-convert-simple.sh'
   SPLIT_PDF_SCRIPT: 'scripts/split-pdf.sh'
   FIND_CHM_SCRIPT: 'scripts/find-chm.sh'
 
@@ -64,6 +66,7 @@ jobs:
         chmod +x ${{ env.CHM_CONVERT_SCRIPT }}
         chmod +x ${{ env.SPLIT_PDF_SCRIPT }}
         chmod +x ${{ env.FIND_CHM_SCRIPT }}
+       # chmod +x ${{ env.CHM_CONVERT_SCRIPT }}
     
     - name: Find CHM files
       id: find-chm

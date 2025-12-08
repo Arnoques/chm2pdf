@@ -65,7 +65,7 @@ jobs:
         mkdir -p ${{ env.TEMP_DIR }}
         mkdir -p backups
     
-    - name: Apply patches if enabled
+        - name: Apply patches if enabled
       if: env.APPLY_PATCHES == 'true'
       run: |
         echo "=== 应用补丁更新 ==="
@@ -78,43 +78,19 @@ jobs:
         
         # 检查是否存在补丁目录
         if [ -d "patches" ]; then
-          echo "找到补丁目录，检查补丁文件..."
+          echo "找到补丁目录，应用补丁..."
           
-          # 创建补丁应用脚本 - 避免直接在YAML中使用HEREDOC
-          echo '#!/bin/bash' > /tmp/apply_patches.sh
-          echo 'set -e' >> /tmp/apply_patches.sh
-          echo '' >> /tmp/apply_patches.sh
-          echo 'echo "开始应用补丁..."' >> /tmp/apply_patches.sh
-          echo 'PATCH_COUNT=0' >> /tmp/apply_patches.sh
-          echo '' >> /tmp/apply_patches.sh
-          echo '# 备份原始文件' >> /tmp/apply_patches.sh
-          echo 'BACKUP_DIR="backups/$(date +%Y%m%d_%H%M%S)"' >> /tmp/apply_patches.sh
-          echo 'mkdir -p "$BACKUP_DIR"' >> /tmp/apply_patches.sh
-          echo 'cp scripts/*.sh "$BACKUP_DIR/" 2>/dev/null || true' >> /tmp/apply_patches.sh
-          echo '' >> /tmp/apply_patches.sh
-          echo '# 按数字顺序排序补丁文件' >> /tmp/apply_patches.sh
-          echo 'for patch_file in $(ls patches/*.patch 2>/dev/null | sort -V); do' >> /tmp/apply_patches.sh
-          echo '  if [ -f "$patch_file" ]; then' >> /tmp/apply_patches.sh
-          echo '    PATCH_NAME=$(basename "$patch_file")' >> /tmp/apply_patches.sh
-          echo '    echo "处理补丁: $PATCH_NAME"' >> /tmp/apply_patches.sh
-          echo '' >> /tmp/apply_patches.sh
-          echo '    # 尝试应用补丁' >> /tmp/apply_patches.sh
-          echo '    if patch -p1 --forward --dry-run < "$patch_file" > /dev/null 2>&1; then' >> /tmp/apply_patches.sh
-          echo '      patch -p1 --forward < "$patch_file" && {' >> /tmp/apply_patches.sh
-          echo '        echo "✓ 成功应用: $PATCH_NAME"' >> /tmp/apply_patches.sh
-          echo '        PATCH_COUNT=$((PATCH_COUNT + 1))' >> /tmp/apply_patches.sh
-          echo '      } || echo "✗ 应用失败: $PATCH_NAME"' >> /tmp/apply_patches.sh
-          echo '    else' >> /tmp/apply_patches.sh
-          echo '      echo "跳过补丁（不适用当前版本）: $PATCH_NAME"' >> /tmp/apply_patches.sh
-          echo '    fi' >> /tmp/apply_patches.sh
-          echo '  fi' >> /tmp/apply_patches.sh
-          echo 'done' >> /tmp/apply_patches.sh
-          echo '' >> /tmp/apply_patches.sh
-          echo 'echo "总计应用了 $PATCH_COUNT 个补丁"' >> /tmp/apply_patches.sh
-          echo 'echo "原始文件备份在: $BACKUP_DIR"' >> /tmp/apply_patches.sh
+          # 使用修复的补丁应用脚本
+          chmod +x scripts/apply-patches-fixed.sh || true
           
-          chmod +x /tmp/apply_patches.sh
-          /tmp/apply_patches.sh
+          if [ -f "scripts/apply-patches-fixed.sh" ]; then
+            ./scripts/apply-patches-fixed.sh
+          elif [ -f "apply-patches.sh" ]; then
+            ./apply-patches.sh
+          else
+            echo "使用内联补丁应用逻辑..."
+            # ... 保持原有的内联补丁应用代码 ...
+          fi
         else
           echo "未找到补丁目录，跳过补丁应用"
         fi

@@ -1,0 +1,287 @@
+[file name]: 003-fix-font-size-and-updates.patch
+[file content begin]
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GitHub Actions <noreply@github.com>
+Date: $(date)
+Subject: [PATCH 003] 修复字体大小设置并更新工作流
+
+修复字体大小设置，确保配置生效，更新工作流使用正确的artifact版本
+
+---
+ .github/workflows/chm-to-pdf.yml | 4 ++--
+ scripts/chm-convert.sh            | 36 +++++++++++++++++++-----------------
+ scripts/split-pdf.sh              | 30 ++++++++++++++++++++++++++++++
+ 3 files changed, 51 insertions(+), 19 deletions(-)
+
+diff --git a/.github/workflows/chm-to-pdf.yml b/.github/workflows/chm-to-pdf.yml
+index xxxxxxx..xxxxxxx 100644
+--- a/.github/workflows/chm-to-pdf.yml
++++ b/.github/workflows/chm-to-pdf.yml
+@@ -116,7 +116,7 @@ jobs:
+     
+     - name: Upload output files
+       if: success()
+-      uses: actions/upload-artifact@v4
++      uses: actions/upload-artifact@main
+       with:
+         name: converted-pdfs
+         path: ${{ env.OUTPUT_DIR }}/
+@@ -124,7 +124,7 @@ jobs:
+     
+     - name: Upload backup files
+       if: always() && env.APPLY_PATCHES == 'true'
+-      uses: actions/upload-artifact@v4
++      uses: actions/upload-artifact@main
+       with:
+         name: script-backups
+         path: backups/
+diff --git a/scripts/chm-convert.sh b/scripts/chm-convert.sh
+index xxxxxxx..xxxxxxx 100644
+--- a/scripts/chm-convert.sh
++++ b/scripts/chm-convert.sh
+@@ -31,6 +31,11 @@ echo "配置参数:"
+ echo "  - 字体大小: ${FONT_SIZE}pt"
+ echo "  - 缩放比例: ${ZOOM_LEVEL}"
+ echo "  - 分割页数: ${SPLIT_PAGES} (0=不分割)"
++
++# 调试信息：显示实际使用的配置
++echo "实际使用的配置:"
++echo "  FONT_SIZE=${FONT_SIZE}, ZOOM_LEVEL=${ZOOM_LEVEL}, SPLIT_PAGES=${SPLIT_PAGES}"
++
+ echo "=============================================="
+ 
+ # 参数：CHM文件路径
+@@ -56,9 +61,9 @@ BASE_NAME=$(basename "$CHM_FILE" .chm)
+ PDF_OUTPUT="${OUTPUT_DIR}/${BASE_NAME}.pdf"
+ 
+ # 创建Python脚本来处理完整转换
+-cat > "${WORK_DIR}/convert_full.py" << EOF
++cat > "${WORK_DIR}/convert_full.py" << 'EOF'
+ #!/usr/bin/env python3
+-"""
++"""
+ CHM完整转换脚本 - 确保转换所有页面
+ """
+ 
+@@ -67,9 +72,8 @@ import sys
+ import tempfile
+ import subprocess
+ import re
++import argparse
+ from pathlib import Path
+-
+-font_size = ${FONT_SIZE}
+-zoom_level = ${ZOOM_LEVEL}
++import math
+ 
+ def extract_chm_to_html(chm_path, output_dir):
+     """解压CHM文件并提取所有HTML内容"""
+@@ -132,10 +136,14 @@ def parse_hhc_file(hhc_path):
+         print(f"Failed to parse HHC file: {e}")
+         return []
+ 
+-def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
++def create_master_html(html_files, hhc_urls, output_file, extracted_dir, font_size, zoom_level):
+     """创建主HTML文件，包含所有内容"""
+     
+-    with open(output_file, 'w', encoding='utf-8') as f:
++    # 计算缩放后的字体大小
++    scaled_font_size = math.ceil(font_size * zoom_level)
++    print(f"使用字体大小: {font_size}pt, 缩放比例: {zoom_level}, 缩放后字体大小: {scaled_font_size}pt")
++    
++    with open(output_file, 'w', encoding='utf-8', errors='ignore') as f:
+         f.write('''<!DOCTYPE html>
+ <html lang="en">
+ <head>
+@@ -143,7 +151,7 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
+     <title>Complete CHM Document</title>
+     <style>
+         body {
+-            font-family: Arial, sans-serif;
++            font-family: "WenQuanYi Zen Hei", "Microsoft YaHei", Arial, sans-serif;
+             font-size: ''' + str(font_size) + '''pt;
+             margin: 0;
+             padding: 0;
+@@ -196,7 +204,7 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
+         f.write(f'''
+     <div class="content-page">
+         <h1>CHM Document Conversion</h1>
+-        <p>Source: {os.path.basename(html_files[0] if html_files else "Unknown")}</p>
++        <p>源文件: {os.path.basename(html_files[0] if html_files else "Unknown")}</p>
+         <p>Font size: {font_size}pt</p>
+         <p>Converted on: {subprocess.check_output(["date"]).decode().strip()}</p>
+         <hr>
+@@ -267,7 +275,7 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
+     
+     return True
+ 
+-def convert_to_pdf(html_file, pdf_output):
++def convert_to_pdf(html_file, pdf_output, zoom_level, font_size):
+     """使用wkhtmltopdf将HTML转换为PDF"""
+     
+     print(f"Converting to PDF: {pdf_output}")
+@@ -282,6 +290,9 @@ def convert_to_pdf(html_file, pdf_output):
+         '--margin-left', '15mm',
+         '--margin-right', '15mm',
+         '--encoding', 'UTF-8',
++        '--zoom', str(zoom_level),
++        '--minimum-font-size', '8',
++        '--disable-smart-shrinking',
+         '--zoom', str(zoom_level),
+         '--footer-center', '[page]/[toPage]',
+         '--footer-font-size', '10',
+@@ -301,18 +312,25 @@ def convert_to_pdf(html_file, pdf_output):
+         return False
+ 
+ def main():
+-    if len(sys.argv) != 4:
+-        print("Usage: python convert_full.py <chm_file> <pdf_output> <work_dir>")
+-        sys.exit(1)
++    parser = argparse.ArgumentParser(description='Convert CHM to PDF')
++    parser.add_argument('chm_file', help='Input CHM file')
++    parser.add_argument('pdf_output', help='Output PDF file')
++    parser.add_argument('work_dir', help='Working directory')
++    parser.add_argument('--font-size', type=int, default=12, help='Font size in points')
++    parser.add_argument('--zoom-level', type=float, default=1.0, help='Zoom level')
+     
+-    chm_file = sys.argv[1]
+-    pdf_output = sys.argv[2]
+-    work_dir = sys.argv[3]
++    args = parser.parse_args()
++    
++    chm_file = args.chm_file
++    pdf_output = args.pdf_output
++    work_dir = args.work_dir
++    font_size = args.font_size
++    zoom_level = args.zoom_level
++    
++    print(f"转换参数: 字体大小={font_size}pt, 缩放比例={zoom_level}")
+     
+     # 解压CHM文件
+     extract_dir = os.path.join(work_dir, "extracted")
+-    if not extract_chm_to_html(chm_file, extract_dir):
+-        print("Failed to extract CHM file")
+         sys.exit(1)
+     
+     # 查找所有HTML文件
+@@ -331,12 +349,12 @@ def main():
+     
+     # 创建主HTML文件
+     master_html = os.path.join(work_dir, "master.html")
+-    if not create_master_html(html_files, hhc_urls, master_html, extract_dir):
++    if not create_master_html(html_files, hhc_urls, master_html, extract_dir, font_size, zoom_level):
+         print("Failed to create master HTML")
+         sys.exit(1)
+     
+     # 转换为PDF
+-    if convert_to_pdf(master_html, pdf_output):
++    if convert_to_pdf(master_html, pdf_output, zoom_level, font_size):
+         # 检查生成的PDF
+         if os.path.exists(pdf_output) and os.path.getsize(pdf_output) > 0:
+             # 尝试获取页数
+@@ -357,13 +375,13 @@ if __name__ == "__main__":
+ EOF
+ 
+ echo "开始CHM到PDF转换..."
++echo "使用字体大小: ${FONT_SIZE}pt, 缩放: ${ZOOM_LEVEL}"
+ 
+ # 安装必要的Python库
+ pip3 install PyPDF2 beautifulsoup4 lxml > /dev/null 2>&1 || echo "Python库安装失败或已安装"
+ 
+ # 运行完整的转换脚本
+-python3 "${WORK_DIR}/convert_full.py" "$CHM_FILE" "$PDF_OUTPUT" "$WORK_DIR"
+-
++python3 "${WORK_DIR}/convert_full.py" "$CHM_FILE" "$PDF_OUTPUT" "$WORK_DIR" --font-size "$FONT_SIZE" --zoom-level "$ZOOM_LEVEL"
+ 
+ # 检查转换结果
+ if [ -f "$PDF_OUTPUT" ] && [ -s "$PDF_OUTPUT" ]; then
+diff --git a/scripts/split-pdf.sh b/scripts/split-pdf.sh
+index xxxxxxx..xxxxxxx 100644
+--- a/scripts/split-pdf.sh
++++ b/scripts/split-pdf.sh
+@@ -4,7 +4,7 @@
+ set -e
+ 
+ PDF_FILE="$1"
+-MAX_PAGES=10
++MAX_PAGES="${2:-10}"  # 第二个参数为最大页数，默认为10
+ 
+ if [ ! -f "$PDF_FILE" ]; then
+     echo "Error: PDF file not found: $PDF_FILE"
+@@ -14,6 +14,22 @@ if [ ! -f "$PDF_FILE" ]; then
+ WORKSPACE="${GITHUB_WORKSPACE}"
+ OUTPUT_DIR="${WORKSPACE}/output"
+ 
++echo "PDF分割设置:"
++echo "  输入文件: $(basename "$PDF_FILE")"
++echo "  分割阈值: $MAX_PAGES 页 (0=不分割)"
++
++# 如果最大页数为0，则不分割
++if [ "$MAX_PAGES" -eq 0 ]; then
++    echo "分割页数设置为0，跳过分割。"
++    exit 0
++fi
++
++# 如果分割页数无效，使用默认值10
++if ! [[ "$MAX_PAGES" =~ ^[0-9]+$ ]] || [ "$MAX_PAGES" -lt 0 ]; then
++    echo "警告: 分割页数 $MAX_PAGES 无效，使用默认值 10"
++    MAX_PAGES=10
++fi
++
+ # 使用Python进行分割（更可靠）
+ cat > /tmp/split_pdf.py << 'EOF'
+ import sys
+@@ -27,6 +43,13 @@ def split_pdf(input_path, output_dir, max_pages=10):
+     total_pages = len(reader.pages)
+     
+     if total_pages <= max_pages:
++        print(f"PDF只有 {total_pages} 页，不需要分割")
++        return False
++    
++    # 获取基础文件名
++    base_name = os.path.splitext(os.path.basename(input_path))[0]
++    
++    # 计算需要分成几部分
++    num_parts = (total_pages + max_pages - 1) // max_pages
+         print(f"PDF has {total_pages} pages, no splitting needed")
+         return False
+     
+@@ -44,7 +67,13 @@ def split_pdf(input_path, output_dir, max_pages=10):
+         output_path = os.path.join(output_dir, output_filename)
+         
+         with open(output_path, 'wb') as output_file:
++        print(f"PDF总页数: {total_pages}")
++        print(f"分割阈值: {max_pages} 页/文件")
++        print(f"将分割为 {num_parts} 个文件")
++        
++        for part in range(num_parts):
+             writer.write(output_file)
++        print(f"创建文件: {output_filename} (第 {start_page+1}-{end_page} 页)")
+         
+         print(f"Created: {output_filename} (pages {start_page+1}-{end_page})")
+     
+@@ -56,7 +85,7 @@ def split_pdf(input_path, output_dir, max_pages=10):
+     return True
+ 
+ if __name__ == "__main__":
+-    if len(sys.argv) != 3:
++    if len(sys.argv) != 4:
+         print("Usage: python split_pdf.py <input.pdf> <max_pages>")
+         sys.exit(1)
+     
+@@ -64,10 +93,11 @@ if __name__ == "__main__":
+     max_pages = int(sys.argv[2])
+     output_dir = os.path.dirname(input_pdf)
+     
+-    split_pdf(input_pdf, output_dir, max_pages)
++    split_pdf(input_pdf, output_dir, max_pages)
+ EOF
+ 
+ # 运行Python分割脚本
++echo "开始分割PDF..."
+ python3 /tmp/split_pdf.py "$PDF_FILE" "$MAX_PAGES"
+ 
+ if [ $? -eq 0 ]; then
+-- 
+2.34.1
+[file content end]

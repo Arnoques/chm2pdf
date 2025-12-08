@@ -9,7 +9,7 @@ on:
         default: '12'
         type: string
       zoom_level:
-        description: '缩放比例（0. 5-2.0，默认1.0）'
+        description: '缩放比例（0.5-2.0，默认1.0）'
         required: false
         default: '1.0'
         type: string
@@ -45,7 +45,7 @@ env:
   APPLY_PATCHES: ${{ github.event.inputs.apply_patches || 'true' }}
   FONT_SIZE: ${{ github.event.inputs.font_size || '12' }}
   ZOOM_LEVEL: ${{ github.event.inputs.zoom_level || '1.0' }}
-  SPLIT_PAGES: ${{ github.event.inputs. split_pages || '10' }}
+  SPLIT_PAGES: ${{ github.event.inputs.split_pages || '10' }}
 
 jobs:
   convert-chm:
@@ -71,7 +71,7 @@ jobs:
         echo "=== 应用补丁更新 ==="
         
         # 安装补丁工具
-        if !  command -v patch &> /dev/null; then
+        if ! command -v patch &> /dev/null; then
           echo "安装补丁工具..."
           sudo apt-get update && sudo apt-get install -y patch || echo "跳过补丁工具安装"
         fi
@@ -91,7 +91,7 @@ PATCH_COUNT=0
 # 备份原始文件
 BACKUP_DIR="backups/$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$BACKUP_DIR"
-cp scripts/*. sh "$BACKUP_DIR/" 2>/dev/null || true
+cp scripts/*.sh "$BACKUP_DIR/" 2>/dev/null || true
 
 # 按数字顺序排序补丁文件
 for patch_file in $(ls patches/*.patch 2>/dev/null | sort -V); do
@@ -136,7 +136,7 @@ APPLYPATCHESEOF
         echo "配置参数:"
         echo "  字体大小: ${{ env.FONT_SIZE }}pt"
         echo "  缩放比例: ${{ env.ZOOM_LEVEL }}"
-        echo "  分割页数: ${{ env. SPLIT_PAGES }}"
+        echo "  分割页数: ${{ env.SPLIT_PAGES }}"
         
         sudo apt-get update
         # 安装压缩解压工具
@@ -176,7 +176,7 @@ APPLYPATCHESEOF
       id: find-chm
       run: |
         echo "在 ${{ env.INPUT_DIR }} 目录中查找CHM文件..."
-        ${{ github.workspace }}/${{ env. FIND_CHM_SCRIPT }}
+        ${{ github.workspace }}/${{ env.FIND_CHM_SCRIPT }}
         CHM_FILES=$(cat ${{ env.TEMP_DIR }}/chm_files.txt 2>/dev/null || echo "")
         if [ -n "$CHM_FILES" ]; then
           echo "找到 $(echo "$CHM_FILES" | wc -l) 个CHM文件"
@@ -186,10 +186,10 @@ APPLYPATCHESEOF
         echo "CHM_FILES=$CHM_FILES" >> $GITHUB_OUTPUT
     
     - name: Process CHM files
-      if: steps.find-chm. outputs.CHM_FILES != ''
+      if: steps.find-chm.outputs.CHM_FILES != ''
       env:
-        FONT_SIZE: ${{ env. FONT_SIZE }}
-        ZOOM_LEVEL: ${{ env. ZOOM_LEVEL }}
+        FONT_SIZE: ${{ env.FONT_SIZE }}
+        ZOOM_LEVEL: ${{ env.ZOOM_LEVEL }}
         SPLIT_PAGES: ${{ env.SPLIT_PAGES }}
       run: |
         echo "=== 开始处理CHM文件 ==="
@@ -253,5 +253,5 @@ APPLYPATCHESEOF
       if: always()
       run: |
         echo "清理临时文件..."
-        rm -rf ${{ env. TEMP_DIR }}/*
+        rm -rf ${{ env.TEMP_DIR }}/*
         echo "清理完成"

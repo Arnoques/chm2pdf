@@ -1,0 +1,222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GitHub Actions <noreply@github.com>
+Date: $(date)
+Subject: [PATCH 002] 添加分割页数配置功能
+
+修改工作流和脚本，支持自定义分割页数设置，0表示不分割
+
+---
+ .github/workflows/chm-to-pdf.yml | 15 ++++++-
+ scripts/chm-convert.sh            | 15 ++++++-
+ scripts/split-pdf.sh              | 79 ++++++++++++++++++++-------------------
+ 3 files changed, 68 insertions(+), 41 deletions(-)
+
+diff --git a/.github/workflows/chm-to-pdf.yml b/.github/workflows/chm-to-pdf.yml
+index xxxxxxx..xxxxxxx 100644
+--- a/.github/workflows/chm-to-pdf.yml
++++ b/.github/workflows/chm-to-pdf.yml
+@@ -12,6 +12,11 @@ on:
+       zoom_level:
+         description: '缩放比例（0.5-2.0，默认1.0）'
+         required: false
++        default: '1.0'
++        type: string
++      split_pages:
++        description: '分割页数（0=不分割，默认10）'
++        required: false
+         default: '1.0'
+         type: string
+       apply_patches:
+@@ -39,6 +44,7 @@ env:
+   APPLY_PATCHES: ${{ github.event.inputs.apply_patches || 'true' }}
+   FONT_SIZE: ${{ github.event.inputs.font_size || '12' }}
+   ZOOM_LEVEL: ${{ github.event.inputs.zoom_level || '1.0' }}
++  SPLIT_PAGES: ${{ github.event.inputs.split_pages || '10' }}
+ 
+ jobs:
+   convert-chm:
+@@ -61,6 +67,9 @@ jobs:
+         
+         # 验证脚本语法
+         echo "验证脚本语法..."
+         bash -n ${{ env.CHM_CONVERT_SCRIPT }} || echo "脚本语法检查失败"
++        echo "当前配置:"
++        echo "  字体大小: ${{ env.FONT_SIZE }}pt"
++        echo "  分割页数: ${{ env.SPLIT_PAGES }}"
+     
+     - name: Setup environment and install dependencies
+       run: |
+@@ -93,11 +102,13 @@ jobs:
+     - name: Process CHM files
+       if: steps.find-chm.outputs.CHM_FILES != ''
+       env:
+         FONT_SIZE: ${{ env.FONT_SIZE }}
+         ZOOM_LEVEL: ${{ env.ZOOM_LEVEL }}
++        SPLIT_PAGES: ${{ env.SPLIT_PAGES }}
+       run: |
+         echo "开始处理CHM文件..."
++        echo "分割页数: ${SPLIT_PAGES}"
+         while IFS= read -r chm_file || [[ -n "$chm_file" ]]; do
+           echo "处理文件: $chm_file"
+           ${{ github.workspace }}/${{ env.CHM_CONVERT_SCRIPT }} "$chm_file"
+@@ -105,7 +116,7 @@ jobs:
+     
+     - name: Upload output files
+       if: success()
+-      uses: actions/upload-artifact@v3
++      uses: actions/upload-artifact@v4
+       with:
+         name: converted-pdfs
+         path: ${{ env.OUTPUT_DIR }}/
+diff --git a/scripts/chm-convert.sh b/scripts/chm-convert.sh
+index xxxxxxx..xxxxxxx 100644
+--- a/scripts/chm-convert.sh
++++ b/scripts/chm-convert.sh
+@@ -4,6 +4,7 @@
+ # CHM转PDF脚本（完整转换所有页面）
+ set -e
+ 
++# 字体配置（简单版）
+ FONT_SIZE="${FONT_SIZE:-12}"
+ ZOOM_LEVEL="${ZOOM_LEVEL:-1.0}"
+ echo "字体大小: ${FONT_SIZE}pt, 缩放: ${ZOOM_LEVEL}"
+@@ -158,8 +159,18 @@ if [ -f "$PDF_OUTPUT" ] && [ -s "$PDF_OUTPUT" ]; then
+     
+     echo "PDF page count: ${PAGE_COUNT:-"unknown"}"
+     
+-    # 如果页数大于10，进行分割
+-    if [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt 10 ] 2>/dev/null; then
++    # 分割设置
++    SPLIT_PAGES="${SPLIT_PAGES:-10}"
++    echo "分割设置: ${SPLIT_PAGES}页"
++    
++    # 如果分割页数不为0且PDF页数大于分割页数，进行分割
++    if [ "$SPLIT_PAGES" -ne 0 ] && [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt "$SPLIT_PAGES" ] 2>/dev/null; then
++        echo "Splitting PDF (more than $SPLIT_PAGES pages)..."
++        "${WORKSPACE}/scripts/split-pdf.sh" "$PDF_OUTPUT" "$SPLIT_PAGES"
++    elif [ "$SPLIT_PAGES" -eq 0 ]; then
++        echo "分割页数设置为0，不进行分割"
++    elif [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt 10 ] 2>/dev/null; then
++        # 向后兼容：如果没有设置SPLIT_PAGES，使用默认值10
+         echo "Splitting PDF (more than 10 pages)..."
+         "${WORKSPACE}/scripts/split-pdf.sh" "$PDF_OUTPUT"
+     elif [ "${PAGE_COUNT:-0}" -eq 0 ]; then
+diff --git a/scripts/split-pdf.sh b/scripts/split-pdf.sh
+index xxxxxxx..xxxxxxx 100644
+--- a/scripts/split-pdf.sh
++++ b/scripts/split-pdf.sh
+@@ -1,61 +1,72 @@
+ #!/bin/bash
+ 
+ # PDF分割脚本
+ set -e
+ 
+-PDF_FILE="$1"
++PDF_FILE="\$1"
++MAX_PAGES="\${2:-10}"  # 第二个参数为最大页数，默认为10
+ 
+-if [ ! -f "$PDF_FILE" ]; then
+-    echo "Error: PDF file not found: $PDF_FILE"
++if [ ! -f "\$PDF_FILE" ]; then
++    echo "错误: PDF文件未找到: \$PDF_FILE"
+     exit 1
+ fi
+ 
+-WORKSPACE="${GITHUB_WORKSPACE}"
+-OUTPUT_DIR="${WORKSPACE}/output"
++WORKSPACE="\${GITHUB_WORKSPACE}"
++OUTPUT_DIR="\${WORKSPACE}/output"
++
++echo "PDF分割设置:"
++echo "  输入文件: \$(basename "\$PDF_FILE")"
++echo "  分割阈值: \$MAX_PAGES 页"
++
++# 如果最大页数为0，则不分割
++if [ "\$MAX_PAGES" -eq 0 ]; then
++    echo "分割页数设置为0，跳过分割。"
++    exit 0
++fi
+ 
+ # 使用Python进行分割
+-cat > /tmp/split_pdf.py << 'EOF'
++cat > /tmp/split_pdf.py << EOF
+ import sys
+ import os
+ from PyPDF2 import PdfReader, PdfWriter
+ 
+-def split_pdf(input_path, output_dir, max_pages=10):
++def split_pdf(input_path, output_dir, max_pages):
+     """分割PDF文件"""
+     
+     reader = PdfReader(input_path)
+     total_pages = len(reader.pages)
+     
+     if total_pages <= max_pages:
+-        print(f"PDF has {total_pages} pages, no splitting needed")
++        print(f"PDF只有 {total_pages} 页，不需要分割")
+         return False
+     
+     # 获取基础文件名
+     base_name = os.path.splitext(os.path.basename(input_path))[0]
+     
+     # 计算需要分成几部分
+     num_parts = (total_pages + max_pages - 1) // max_pages
+     
++    print(f"PDF总页数: {total_pages}")
++    print(f"分割阈值: {max_pages} 页/文件")
++    print(f"将分割为 {num_parts} 个文件")
++    
+     for part in range(num_parts):
+         start_page = part * max_pages
+         end_page = min((part + 1) * max_pages, total_pages)
+         
+         writer = PdfWriter()
+         
+         for page_num in range(start_page, end_page):
+             writer.add_page(reader.pages[page_num])
+         
+         part_num = part + 1
+         output_filename = f"{base_name}_{part_num:02d}.pdf"
+         output_path = os.path.join(output_dir, output_filename)
+         
+         with open(output_path, 'wb') as output_file:
+             writer.write(output_file)
+         
+-        print(f"Created: {output_filename} (pages {start_page+1}-{end_page})")
++        print(f"创建文件: {output_filename} (第 {start_page+1}-{end_page} 页)")
+     
+     # 删除原始文件
+     os.remove(input_path)
+@@ -64,20 +75,20 @@ def split_pdf(input_path, output_dir, max_pages=10):
+     return True
+ 
+ if __name__ == "__main__":
+-    if len(sys.argv) != 3:
+-        print("Usage: python split_pdf.py <input.pdf> <max_pages>")
++    if len(sys.argv) != 4:
++        print("用法: python split_pdf.py <input.pdf> <max_pages> <output_dir>")
+         sys.exit(1)
+     
+     input_pdf = sys.argv[1]
+     max_pages = int(sys.argv[2])
+-    
+-    split_pdf(input_pdf, max_pages)
+-EOF
++    output_dir = sys.argv[3]
++    
++    split_pdf(input_pdf, output_dir, max_pages)
+ 
+-# 运行Python分割脚本
+-python3 /tmp/split_pdf.py "$PDF_FILE" 10
++echo "开始分割PDF..."
++python3 /tmp/split_pdf.py "\$PDF_FILE" "\$MAX_PAGES" "\$OUTPUT_DIR"
+ 
+ if [ $? -eq 0 ]; then
+-    echo "PDF splitting completed!"
++    echo "PDF分割完成!"
+ else
+-    echo "PDF splitting failed or not needed"
++    echo "PDF分割失败或不需要分割"
+ fi
+-- 
+2.34.1

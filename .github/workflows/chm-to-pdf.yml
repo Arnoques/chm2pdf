@@ -4,14 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       font_size:
-        description: 'PDF字体大小(8-24,默认12)'
+        description: 'PDF字体大小（8-24，默认12）'
         required: false
         default: '12'
         type: string
       zoom_level:
-        description: '缩放比例(0.5-2.0,默认1.0)'
+        description: '缩放比例（0.5-2.0，默认1.0）'
         required: false
         default: '1.0'
+        type: string
+      split_pages:
+        description: '分割页数（0=不分割，默认10）'
+        required: false
+        default: '10'
         type: string
       apply_patches:
         description: '是否应用补丁更新'
@@ -24,8 +29,9 @@ on:
   push:
     paths:
       - 'input/**/*.chm'
-      - 'patches/**/*'      # 补丁文件更新时也触发
-      - 'scripts/**/*'      # 脚本更新时触发
+  schedule:
+    # 每天运行一次，检查是否有新文件
+    - cron: '0 2 * * *'
 
 env:
   INPUT_DIR: 'input'
@@ -34,9 +40,10 @@ env:
   CHM_CONVERT_SCRIPT: 'scripts/chm-convert.sh'
   SPLIT_PDF_SCRIPT: 'scripts/split-pdf.sh'
   FIND_CHM_SCRIPT: 'scripts/find-chm.sh'
-  APPLY_PATCHES: ${{github.event.inputs.apply_patches || 'true'}}
-  FONT_SIZE: ${{github.event.inputs.font_size || '12'}}
-  ZOOM_LEVEL: ${{github.event.inputs.zoom_level || '1.0'}}
+  APPLY_PATCHES: ${{ github.event.inputs.apply_patches || 'true' }}
+  FONT_SIZE: ${{ github.event.inputs.font_size || '12' }}
+  ZOOM_LEVEL: ${{ github.event.inputs.zoom_level || '1.0' }}
+  SPLIT_PAGES: ${{ github.event.inputs.split_pages || '10' }}
 
 jobs:
   convert-chm:
@@ -45,41 +52,17 @@ jobs:
     
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v3
-      with:
-        fetch-depth: 0  # 获取完整历史,便于应用补丁
+      uses: actions/checkout@v4
     
     - name: Create directories
       run: |
-        mkdir -p ${{env.INPUT_DIR}}
-        mkdir -p ${{env.OUTPUT_DIR}}
-        mkdir -p ${{env.TEMP_DIR}}
-        mkdir -p backups
-    
-    - name: Apply patches if enabled
-      if: env.APPLY_PATCHES == 'true'
-      run: |
-        echo "=== 应用补丁更新 ==="
-        if [ -f "patches/apply-patches.sh" ]; then
-          chmod +x patches/apply-patches.sh
-          ./patches/apply-patches.sh
-        else
-          echo "未找到补丁应用脚本,跳过补丁应用"
-        fi
-        
-        # 验证脚本语法
-        echo "验证脚本语法..."
-        bash -n ${{env.CHM_CONVERT_SCRIPT}} || echo "脚本语法检查失败"
+        mkdir -p ${{ env.INPUT_DIR }}
+        mkdir -p ${{ env.OUTPUT_DIR }}
+        mkdir -p ${{ env.TEMP_DIR }}
     
     - name: Setup environment and install dependencies
       run: |
-        echo "=== 安装依赖 ==="
-        echo "字体设置: ${{env.FONT_SIZE}}pt, 缩放: ${{env.ZOOM_LEVEL}}"
-        
         sudo apt-get update
-        # 安装补丁工具
-        sudo apt-get install -y patch
-        
         # 安装压缩解压工具
         sudo apt-get install -y p7zip-full p7zip-rar bc
         # 安装HTML转PDF工具
@@ -94,55 +77,63 @@ jobs:
         # 安装Python库
         pip3 install PyPDF2 beautifulsoup4 lxml
         
-        # 安装Calibre
+        # 安装Calibre（强大的电子书转换工具）
         echo "Installing Calibre for CHM conversion..."
         sudo apt-get install -y calibre
+        
+        # 验证安装
+        echo "检查已安装工具:"
+        which 7z
+        which wkhtmltopdf
+        which pdfinfo
+        which ebook-convert || echo "ebook-convert未找到，将使用备用方法"
+        
+        echo "当前配置:"
+        echo "  字体大小: ${{ env.FONT_SIZE }}pt"
+        echo "  缩放比例: ${{ env.ZOOM_LEVEL }}"
+        echo "  分割页数: ${{ env.SPLIT_PAGES }}"
     
     - name: Make scripts executable
       run: |
-        chmod +x ${{env.CHM_CONVERT_SCRIPT}}
-        chmod +x ${{env.SPLIT_PDF_SCRIPT}}
-        chmod +x ${{env.FIND_CHM_SCRIPT}}
-        [ -f "patches/apply-patches.sh" ] && chmod +x patches/apply-patches.sh
+        chmod +x ${{ env.CHM_CONVERT_SCRIPT }}
+        chmod +x ${{ env.SPLIT_PDF_SCRIPT }}
+        chmod +x ${{ env.FIND_CHM_SCRIPT }}
     
     - name: Find CHM files
       id: find-chm
       run: |
-        echo "Looking for CHM files in ${{env.INPUT_DIR}}..."
-        ${{github.workspace}}/${{env.FIND_CHM_SCRIPT}}
-        echo "CHM_FILES=$(cat ${{env.TEMP_DIR}}/chm_files.txt)" >> $GITHUB_OUTPUT
+        echo "在 ${{ env.INPUT_DIR }} 目录中查找CHM文件..."
+        ${{ github.workspace }}/${{ env.FIND_CHM_SCRIPT }}
+        echo "CHM_FILES=$(cat ${{ env.TEMP_DIR }}/chm_files.txt)" >> $GITHUB_OUTPUT
     
     - name: Process CHM files
       if: steps.find-chm.outputs.CHM_FILES != ''
       env:
-        FONT_SIZE: ${{env.FONT_SIZE}}
-        ZOOM_LEVEL: ${{env.ZOOM_LEVEL}}
+        FONT_SIZE: ${{ env.FONT_SIZE }}
+        ZOOM_LEVEL: ${{ env.ZOOM_LEVEL }}
+        SPLIT_PAGES: ${{ env.SPLIT_PAGES }}
       run: |
-        echo "=== 开始处理CHM文件 ==="
-        echo "字体设置: ${FONT_SIZE}pt, 缩放: ${ZOOM_LEVEL}"
+        echo "开始处理CHM文件..."
+        echo "配置参数:"
+        echo "  - 字体大小: ${FONT_SIZE}pt"
+        echo "  - 缩放比例: ${ZOOM_LEVEL}"
+        echo "  - 分割页数: ${SPLIT_PAGES}"
+        
         while IFS= read -r chm_file || [[ -n "$chm_file" ]]; do
           echo "处理文件: $chm_file"
-          ${{github.workspace}}/${{env.CHM_CONVERT_SCRIPT}} "$chm_file"
-        done < "${{env.TEMP_DIR}}/chm_files.txt"
+          ${{ github.workspace }}/${{ env.CHM_CONVERT_SCRIPT }} "$chm_file"
+        done < "${{ env.TEMP_DIR }}/chm_files.txt"
     
     - name: Upload output files
       if: success()
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v4
       with:
         name: converted-pdfs
-        path: ${{env.OUTPUT_DIR}}/
+        path: ${{ env.OUTPUT_DIR }}/
         retention-days: 7
-    
-    - name: Upload backup files
-      if: always() && env.APPLY_PATCHES == 'true'
-      uses: actions/upload-artifact@main
-      with:
-        name: script-backups
-        path: backups/
-        retention-days: 3
     
     - name: Cleanup temporary files
       if: always()
       run: |
-        rm -rf ${{env.TEMP_DIR}}/*
-        echo "Cleanup completed"
+        rm -rf ${{ env.TEMP_DIR }}/*
+        echo "清理完成"

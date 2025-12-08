@@ -1,6 +1,8 @@
 # CHM 到 PDF 自动转换工作流
 
-这个 GitHub Actions 工作流可以自动将 CHM 文件转换为 PDF 格式，支持大文件转换，并自动分割超过 10 页的 PDF 文件。
+这个 GitHub Actions 工作流可以自动将 CHM 文件转换为 PDF 格式，支持大文件转换、分割 PDF 文件。
+
+本项目代码基于 [DeepSeek AI生成](https://chat.deepseek.com/) 。
 
 ## 功能特性
 

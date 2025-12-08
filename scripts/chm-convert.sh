@@ -3,13 +3,45 @@
 # CHM转PDF脚本（完整转换所有页面）
 set -e
 
+# ==============================================
+# 配置部分（从环境变量读取）
+# ==============================================
+# 默认值
+DEFAULT_FONT_SIZE=12
+DEFAULT_ZOOM_LEVEL=1.0
+DEFAULT_SPLIT_PAGES=10
+
+# 从环境变量读取或使用默认值
+FONT_SIZE="${FONT_SIZE:-$DEFAULT_FONT_SIZE}"
+ZOOM_LEVEL="${ZOOM_LEVEL:-$DEFAULT_ZOOM_LEVEL}"
+SPLIT_PAGES="${SPLIT_PAGES:-$DEFAULT_SPLIT_PAGES}"
+
+# 验证字体大小有效性
+if ! [[ "$FONT_SIZE" =~ ^[0-9]+$ ]] || [ "$FONT_SIZE" -lt 8 ] || [ "$FONT_SIZE" -gt 24 ]; then
+    echo "警告: 字体大小 $FONT_SIZE 无效，使用默认值 $DEFAULT_FONT_SIZE"
+    FONT_SIZE="$DEFAULT_FONT_SIZE"
+fi
+
+# 验证分割页数有效性
+if ! [[ "$SPLIT_PAGES" =~ ^[0-9]+$ ]] || [ "$SPLIT_PAGES" -lt 0 ]; then
+    echo "警告: 分割页数 $SPLIT_PAGES 无效，使用默认值 $DEFAULT_SPLIT_PAGES"
+    SPLIT_PAGES="$DEFAULT_SPLIT_PAGES"
+fi
+
+echo "=============================================="
+echo "CHM转PDF转换"
+echo "配置参数:"
+echo "  - 字体大小: ${FONT_SIZE}pt"
+echo "  - 缩放比例: ${ZOOM_LEVEL}"
+echo "  - 分割页数: ${SPLIT_PAGES} (0=不分割)"
+echo "=============================================="
+
 # 参数：CHM文件路径
 CHM_FILE="$1"
 CHM_FILE_SIZE=$(stat -c%s "$CHM_FILE" 2>/dev/null || stat -f%z "$CHM_FILE")
 
-echo "=============================================="
-echo "Processing: $(basename "$CHM_FILE")"
-echo "File size: $((CHM_FILE_SIZE / 1024 / 1024)) MB"
+echo "处理文件: $(basename "$CHM_FILE")"
+echo "文件大小: $((CHM_FILE_SIZE / 1024 / 1024)) MB"
 
 # 环境变量
 WORKSPACE="${GITHUB_WORKSPACE}"
@@ -28,7 +60,7 @@ BASE_NAME=$(basename "$CHM_FILE" .chm)
 PDF_OUTPUT="${OUTPUT_DIR}/${BASE_NAME}.pdf"
 
 # 创建Python脚本来处理完整转换
-cat > "${WORK_DIR}/convert_full.py" << 'EOF'
+cat > "${WORK_DIR}/convert_full.py" << EOF
 #!/usr/bin/env python3
 """
 CHM完整转换脚本 - 确保转换所有页面
@@ -40,6 +72,9 @@ import tempfile
 import subprocess
 import re
 from pathlib import Path
+
+font_size = ${FONT_SIZE}
+zoom_level = ${ZOOM_LEVEL}
 
 def extract_chm_to_html(chm_path, output_dir):
     """解压CHM文件并提取所有HTML内容"""
@@ -103,6 +138,7 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
     <style>
         body {
             font-family: Arial, sans-serif;
+            font-size: ''' + str(font_size) + '''pt;
             margin: 0;
             padding: 0;
             line-height: 1.6;
@@ -137,6 +173,7 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
     <div class="content-page">
         <h1>CHM Document Conversion</h1>
         <p>Source: {os.path.basename(html_files[0] if html_files else "Unknown")}</p>
+        <p>Font size: {font_size}pt</p>
         <p>Converted on: {subprocess.check_output(["date"]).decode().strip()}</p>
         <hr>
     </div>
@@ -208,6 +245,7 @@ def convert_to_pdf(html_file, pdf_output):
         '--margin-left', '15mm',
         '--margin-right', '15mm',
         '--encoding', 'UTF-8',
+        '--zoom', str(zoom_level),
         '--footer-center', '[page]/[toPage]',
         '--footer-font-size', '10',
         '--quiet',
@@ -286,10 +324,10 @@ if __name__ == "__main__":
     main()
 EOF
 
-echo "Starting complete CHM to PDF conversion..."
+echo "开始CHM到PDF转换..."
 
 # 安装必要的Python库
-pip3 install PyPDF2 > /dev/null 2>&1 || echo "PyPDF2 already installed"
+pip3 install PyPDF2 beautifulsoup4 lxml > /dev/null 2>&1 || echo "Python库安装失败或已安装"
 
 # 运行完整的转换脚本
 python3 "${WORK_DIR}/convert_full.py" "$CHM_FILE" "$PDF_OUTPUT" "$WORK_DIR"
@@ -297,8 +335,8 @@ python3 "${WORK_DIR}/convert_full.py" "$CHM_FILE" "$PDF_OUTPUT" "$WORK_DIR"
 # 检查转换结果
 if [ -f "$PDF_OUTPUT" ] && [ -s "$PDF_OUTPUT" ]; then
     PDF_SIZE=$(stat -c%s "$PDF_OUTPUT" 2>/dev/null || stat -f%z "$PDF_OUTPUT")
-    echo "PDF created successfully: $(basename "$PDF_OUTPUT")"
-    echo "PDF size: $((PDF_SIZE / 1024)) KB"
+    echo "PDF创建成功: $(basename "$PDF_OUTPUT")"
+    echo "PDF大小: $((PDF_SIZE / 1024)) KB"
     
     # 获取页数
     if command -v pdfinfo &> /dev/null; then
@@ -319,22 +357,28 @@ except:
         PAGE_COUNT=$(cat "${WORK_DIR}/page_count.txt")
     fi
     
-    echo "PDF page count: ${PAGE_COUNT:-"unknown"}"
+    echo "PDF页数: ${PAGE_COUNT:-"未知"}"
     
-    # 如果页数大于10，进行分割
-    if [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt 10 ] 2>/dev/null; then
-        echo "Splitting PDF (more than 10 pages)..."
-        "${WORKSPACE}/scripts/split-pdf.sh" "$PDF_OUTPUT"
+    # 根据分割页数设置决定是否分割
+    echo "分割设置: ${SPLIT_PAGES}页 (0=不分割)"
+    
+    if [ "$SPLIT_PAGES" -ne 0 ] && [ -n "$PAGE_COUNT" ] && [ "$PAGE_COUNT" -gt "$SPLIT_PAGES" ] 2>/dev/null; then
+        echo "PDF有$PAGE_COUNT页，超过分割阈值$SPLIT_PAGES页，开始分割..."
+        "${WORKSPACE}/scripts/split-pdf.sh" "$PDF_OUTPUT" "$SPLIT_PAGES"
     elif [ "${PAGE_COUNT:-0}" -eq 0 ]; then
-        echo "Warning: PDF appears to have 0 pages. Conversion may have failed."
+        echo "警告: PDF似乎有0页，转换可能失败。"
+    elif [ "$SPLIT_PAGES" -eq 0 ]; then
+        echo "分割页数设置为0，不进行分割。"
+    else
+        echo "PDF页数(${PAGE_COUNT})未超过分割阈值(${SPLIT_PAGES})，不进行分割。"
     fi
 else
-    echo "Failed to create PDF file"
+    echo "创建PDF文件失败"
     rm -rf "$WORK_DIR"
     exit 1
 fi
 
 # 清理临时文件
 rm -rf "$WORK_DIR"
-echo "Conversion completed successfully!"
+echo "转换成功完成!"
 echo "=============================================="

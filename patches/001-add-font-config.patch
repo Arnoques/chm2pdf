@@ -1,4 +1,4 @@
-From a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: GitHub Actions <noreply@github.com>
 Date: $(date)
 Subject: [PATCH 001] 添加字体大小可配置功能
@@ -6,14 +6,16 @@ Subject: [PATCH 001] 添加字体大小可配置功能
 修改 chm-convert.sh 脚本，支持通过环境变量调整PDF字体大小和缩放比例
 
 ---
- scripts/chm-convert.sh | 45 ++++++++++++++++++++++++++++++++++++++----
- 1 file changed, 41 insertions(+), 4 deletions(-)
+ scripts/chm-convert.sh | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
 
 diff --git a/scripts/chm-convert.sh b/scripts/chm-convert.sh
-index 1234567..abcdefg 100644
+index xxxxxxx..xxxxxxx 100644
 --- a/scripts/chm-convert.sh
 +++ b/scripts/chm-convert.sh
-@@ -4,6 +4,30 @@
+@@ -1,8 +1,26 @@
+ #!/bin/bash
+ 
  # CHM转PDF脚本（完整转换所有页面）
  set -e
  
@@ -28,15 +30,9 @@ index 1234567..abcdefg 100644
 +FONT_SIZE="${FONT_SIZE:-$DEFAULT_FONT_SIZE}"
 +ZOOM_LEVEL="${ZOOM_LEVEL:-$DEFAULT_ZOOM_LEVEL}"
 +
-+# 验证字体大小有效性
-+if ! [[ "$FONT_SIZE" =~ ^[0-9]+$ ]] || [ "$FONT_SIZE" -lt 8 ] || [ "$FONT_SIZE" -gt 24 ]; then
-+    echo "警告: 字体大小 $FONT_SIZE 无效，使用默认值 $DEFAULT_FONT_SIZE"
-+    FONT_SIZE="$DEFAULT_FONT_SIZE"
-+fi
-+
 +echo "=============================================="
-+echo "开始CHM转PDF转换"
-+echo "配置文件:"
++echo "CHM转PDF转换"
++echo "配置参数:"
 +echo "  - 字体大小: ${FONT_SIZE}pt"
 +echo "  - 缩放比例: ${ZOOM_LEVEL}"
 +echo "=============================================="
@@ -44,7 +40,7 @@ index 1234567..abcdefg 100644
  # 参数：CHM文件路径
  CHM_FILE="$1"
  CHM_FILE_SIZE=$(stat -c%s "$CHM_FILE" 2>/dev/null || stat -f%z "$CHM_FILE")
-@@ -34,7 +58,9 @@ cat > "${WORK_DIR}/convert_full.py" << 'EOF'
+@@ -37,12 +55,15 @@ cat > "${WORK_DIR}/convert_full.py" << 'EOF'
  import sys
  import tempfile
  import subprocess
@@ -52,43 +48,41 @@ index 1234567..abcdefg 100644
 +import re
 +
 +font_size = ${FONT_SIZE}
++zoom_level = ${ZOOM_LEVEL}
  
  def extract_chm_to_html(chm_path, output_dir):
      """解压CHM文件并提取所有HTML内容"""
-@@ -104,8 +130,16 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
+     
+     # 确保输出目录存在
+     os.makedirs(output_dir, exist_ok=True)
+     
+@@ -118,12 +139,16 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
  <html lang="en">
  <head>
      <meta charset="UTF-8">
--    <title>Complete CHM Document</title>
-+    <title>CHM Document</title>
+     <title>Complete CHM Document</title>
      <style>
 +        body {
 +            font-family: Arial, sans-serif;
 +            font-size: ''' + str(font_size) + '''pt;
-+            margin: 0;
-+            padding: 0;
-+            line-height: 1.6;
 +        }
-+        /* 原有CSS样式保持不变，仅在body中添加font-size */
          .page-break {
              page-break-after: always;
              height: 0;
-@@ -175,7 +209,7 @@ def convert_to_pdf(html_file, pdf_output):
+             margin: 0;
+             padding: 0;
+         }
+@@ -191,10 +216,11 @@ def convert_to_pdf(html_file, pdf_output):
          '--margin-top', '20mm',
          '--margin-bottom', '20mm',
          '--margin-left', '15mm',
--        '--margin-right', '15mm',
-+        '--margin-right', '15mm',
+         '--margin-right', '15mm',
          '--encoding', 'UTF-8',
++        '--zoom', str(zoom_level),
          '--footer-center', '[page]/[toPage]',
          '--footer-font-size', '10',
-@@ -234,4 +268,7 @@ if [ -f "$PDF_OUTPUT" ] && [ -s "$PDF_OUTPUT" ]; then
-     fi
- fi
- 
-+echo "使用字体配置: ${FONT_SIZE}pt, 缩放: ${ZOOM_LEVEL}"
-+echo "转换完成时间: $(date)"
-+
- echo "Conversion completed successfully!"
+         '--quiet',
+         '--disable-smart-shrinking',
+         html_file,
 -- 
 2.34.1

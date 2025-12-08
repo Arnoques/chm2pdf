@@ -80,8 +80,8 @@ jobs:
         if [ -d "patches" ]; then
           echo "找到补丁目录，检查补丁文件..."
           
-          # 创建补丁应用脚本
-          cat > /tmp/apply_patches.sh << 'SCRIPTEOF'
+          # 创建补丁应用脚本 - 使用单独的EOF避免解析问题
+          cat > /tmp/apply_patches.sh << 'APPLYPATCHESEOF'
 #!/bin/bash
 set -e
 
@@ -113,7 +113,7 @@ done
 
 echo "总计应用了 $PATCH_COUNT 个补丁"
 echo "原始文件备份在: $BACKUP_DIR"
-SCRIPTEOF
+APPLYPATCHESEOF
           
           chmod +x /tmp/apply_patches.sh
           /tmp/apply_patches.sh
@@ -129,7 +129,6 @@ SCRIPTEOF
             bash -n "$script" && echo "  ✓ 语法正确" || echo "  ✗ 语法错误"
           fi
         done
-      shell: /usr/bin/bash
     
     - name: Setup environment and install dependencies
       run: |

@@ -65,7 +65,7 @@ jobs:
         mkdir -p ${{ env.TEMP_DIR }}
         mkdir -p backups
     
-        - name: Apply patches if enabled
+    - name: Apply patches if enabled
       if: env.APPLY_PATCHES == 'true'
       run: |
         echo "=== 应用补丁更新 ==="

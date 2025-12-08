@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       font_size:
-        description: 'PDF字体大小（8-24，默认12）'
+        description: 'PDF字体大小(8-24,默认12)'
         required: false
         default: '12'
         type: string
       zoom_level:
-        description: '缩放比例（0.5-2.0，默认1.0）'
+        description: '缩放比例(0.5-2.0,默认1.0)'
         required: false
         default: '1.0'
         type: string
@@ -34,9 +34,9 @@ env:
   CHM_CONVERT_SCRIPT: 'scripts/chm-convert.sh'
   SPLIT_PDF_SCRIPT: 'scripts/split-pdf.sh'
   FIND_CHM_SCRIPT: 'scripts/find-chm.sh'
-  APPLY_PATCHES: ${{ github.event.inputs.apply_patches || 'true' }}
-  FONT_SIZE: ${{ github.event.inputs.font_size || '12' }}
-  ZOOM_LEVEL: ${{ github.event.inputs.zoom_level || '1.0' }}
+  APPLY_PATCHES: ${{github.event.inputs.apply_patches || 'true'}}
+  FONT_SIZE: ${{github.event.inputs.font_size || '12'}}
+  ZOOM_LEVEL: ${{github.event.inputs.zoom_level || '1.0'}}
 
 jobs:
   convert-chm:
@@ -47,13 +47,13 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v3
       with:
-        fetch-depth: 0  # 获取完整历史，便于应用补丁
+        fetch-depth: 0  # 获取完整历史,便于应用补丁
     
     - name: Create directories
       run: |
-        mkdir -p ${{ env.INPUT_DIR }}
-        mkdir -p ${{ env.OUTPUT_DIR }}
-        mkdir -p ${{ env.TEMP_DIR }}
+        mkdir -p ${{env.INPUT_DIR}}
+        mkdir -p ${{env.OUTPUT_DIR}}
+        mkdir -p ${{env.TEMP_DIR}}
         mkdir -p backups
     
     - name: Apply patches if enabled
@@ -64,17 +64,17 @@ jobs:
           chmod +x patches/apply-patches.sh
           ./patches/apply-patches.sh
         else
-          echo "未找到补丁应用脚本，跳过补丁应用"
+          echo "未找到补丁应用脚本,跳过补丁应用"
         fi
         
         # 验证脚本语法
         echo "验证脚本语法..."
-        bash -n ${{ env.CHM_CONVERT_SCRIPT }} || echo "脚本语法检查失败"
+        bash -n ${{env.CHM_CONVERT_SCRIPT}} || echo "脚本语法检查失败"
     
     - name: Setup environment and install dependencies
       run: |
         echo "=== 安装依赖 ==="
-        echo "字体设置: ${{ env.FONT_SIZE }}pt, 缩放: ${{ env.ZOOM_LEVEL }}"
+        echo "字体设置: ${{env.FONT_SIZE}}pt, 缩放: ${{env.ZOOM_LEVEL}}"
         
         sudo apt-get update
         # 安装补丁工具
@@ -100,37 +100,37 @@ jobs:
     
     - name: Make scripts executable
       run: |
-        chmod +x ${{ env.CHM_CONVERT_SCRIPT }}
-        chmod +x ${{ env.SPLIT_PDF_SCRIPT }}
-        chmod +x ${{ env.FIND_CHM_SCRIPT }}
+        chmod +x ${{env.CHM_CONVERT_SCRIPT}}
+        chmod +x ${{env.SPLIT_PDF_SCRIPT}}
+        chmod +x ${{env.FIND_CHM_SCRIPT}}
         [ -f "patches/apply-patches.sh" ] && chmod +x patches/apply-patches.sh
     
     - name: Find CHM files
       id: find-chm
       run: |
-        echo "Looking for CHM files in ${{ env.INPUT_DIR }}..."
-        ${{ github.workspace }}/${{ env.FIND_CHM_SCRIPT }}
-        echo "CHM_FILES=$(cat ${{ env.TEMP_DIR }}/chm_files.txt)" >> $GITHUB_OUTPUT
+        echo "Looking for CHM files in ${{env.INPUT_DIR}}..."
+        ${{github.workspace}}/${{env.FIND_CHM_SCRIPT}}
+        echo "CHM_FILES=$(cat ${{env.TEMP_DIR}}/chm_files.txt)" >> $GITHUB_OUTPUT
     
     - name: Process CHM files
       if: steps.find-chm.outputs.CHM_FILES != ''
       env:
-        FONT_SIZE: ${{ env.FONT_SIZE }}
-        ZOOM_LEVEL: ${{ env.ZOOM_LEVEL }}
+        FONT_SIZE: ${{env.FONT_SIZE}}
+        ZOOM_LEVEL: ${{env.ZOOM_LEVEL}}
       run: |
         echo "=== 开始处理CHM文件 ==="
         echo "字体设置: ${FONT_SIZE}pt, 缩放: ${ZOOM_LEVEL}"
         while IFS= read -r chm_file || [[ -n "$chm_file" ]]; do
           echo "处理文件: $chm_file"
-          ${{ github.workspace }}/${{ env.CHM_CONVERT_SCRIPT }} "$chm_file"
-        done < "${{ env.TEMP_DIR }}/chm_files.txt"
+          ${{github.workspace}}/${{env.CHM_CONVERT_SCRIPT}} "$chm_file"
+        done < "${{env.TEMP_DIR}}/chm_files.txt"
     
     - name: Upload output files
       if: success()
       uses: actions/upload-artifact@v3
       with:
         name: converted-pdfs
-        path: ${{ env.OUTPUT_DIR }}/
+        path: ${{env.OUTPUT_DIR}}/
         retention-days: 7
     
     - name: Upload backup files
@@ -144,5 +144,5 @@ jobs:
     - name: Cleanup temporary files
       if: always()
       run: |
-        rm -rf ${{ env.TEMP_DIR }}/*
+        rm -rf ${{env.TEMP_DIR}}/*
         echo "Cleanup completed"

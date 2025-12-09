@@ -1,5 +1,3 @@
-[file name]: 003-fix-font-size-and-updates.patch
-[file content begin]
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: GitHub Actions <noreply@github.com>
 Date: $(date)
@@ -284,4 +282,3 @@ index xxxxxxx..xxxxxxx 100644
  if [ $? -eq 0 ]; then
 -- 
 2.34.1
-[file content end]

@@ -1,5 +1,3 @@
-[file name]: chm-convert-complete.sh
-[file content begin]
 #!/bin/bash
 
 # CHM转PDF脚本（完整转换所有页面）
@@ -416,4 +414,3 @@ fi
 rm -rf "$WORK_DIR"
 echo "✓ 转换成功完成!"
 echo "=============================================="
-[file content end]

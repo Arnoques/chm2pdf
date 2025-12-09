@@ -1,5 +1,3 @@
-[file name]: apply-patches-simple.sh
-[file content begin]
 #!/bin/bash
 # 简化的补丁应用脚本
 
@@ -71,4 +69,3 @@ for script in scripts/*.sh; do
         fi
     fi
 done
-[file content end]

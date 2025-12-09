@@ -1,5 +1,3 @@
-[file name]: split-pdf-complete.sh
-[file content begin]
 #!/bin/bash
 
 # PDF分割脚本
@@ -154,4 +152,3 @@ else
     echo "✗ PDF分割失败或不需要分割"
     exit 1
 fi
-[file content end]

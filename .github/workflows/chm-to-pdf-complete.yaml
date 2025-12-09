@@ -1,5 +1,3 @@
-[file name]: chm-to-pdf-complete.yml
-[file content begin]
 name: CHM to PDF Converter
 
 on:
@@ -226,4 +224,3 @@ jobs:
         echo "清理临时文件..."
         rm -rf ${{ env.TEMP_DIR }}/*
         echo "清理完成"
-[file content end]

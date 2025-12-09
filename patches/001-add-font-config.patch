@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GitHub Actions <noreply@github.com>
+Date: $(date)
+Subject: [PATCH 001] 添加字体大小可配置功能
+
+修改 chm-convert.sh 脚本，支持通过环境变量调整PDF字体大小和缩放比例
+
+---
+ scripts/chm-convert.sh | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/scripts/chm-convert.sh b/scripts/chm-convert.sh
+index xxxxxxx..xxxxxxx 100644
+--- a/scripts/chm-convert.sh
++++ b/scripts/chm-convert.sh
+@@ -1,8 +1,26 @@
+ #!/bin/bash
+ 
+ # CHM转PDF脚本（完整转换所有页面）
+ set -e
+ 
++# ==============================================
++# 字体配置部分（可以从环境变量读取）
++# ==============================================
++# 默认值
++DEFAULT_FONT_SIZE=12
++DEFAULT_ZOOM_LEVEL=1.0
++
++# 从环境变量读取或使用默认值
++FONT_SIZE="${FONT_SIZE:-$DEFAULT_FONT_SIZE}"
++ZOOM_LEVEL="${ZOOM_LEVEL:-$DEFAULT_ZOOM_LEVEL}"
++
++echo "=============================================="
++echo "CHM转PDF转换"
++echo "配置参数:"
++echo "  - 字体大小: ${FONT_SIZE}pt"
++echo "  - 缩放比例: ${ZOOM_LEVEL}"
++echo "=============================================="
++
+ # 参数：CHM文件路径
+ CHM_FILE="$1"
+ CHM_FILE_SIZE=$(stat -c%s "$CHM_FILE" 2>/dev/null || stat -f%z "$CHM_FILE")
+@@ -37,12 +55,15 @@ cat > "${WORK_DIR}/convert_full.py" << 'EOF'
+ import sys
+ import tempfile
+ import subprocess
+-import re
++import re
++
++font_size = ${FONT_SIZE}
++zoom_level = ${ZOOM_LEVEL}
+ 
+ def extract_chm_to_html(chm_path, output_dir):
+     """解压CHM文件并提取所有HTML内容"""
+     
+     # 确保输出目录存在
+     os.makedirs(output_dir, exist_ok=True)
+     
+@@ -118,12 +139,16 @@ def create_master_html(html_files, hhc_urls, output_file, extracted_dir):
+ <html lang="en">
+ <head>
+     <meta charset="UTF-8">
+     <title>Complete CHM Document</title>
+     <style>
++        body {
++            font-family: Arial, sans-serif;
++            font-size: ''' + str(font_size) + '''pt;
++        }
+         .page-break {
+             page-break-after: always;
+             height: 0;
+             margin: 0;
+             padding: 0;
+         }
+@@ -191,10 +216,11 @@ def convert_to_pdf(html_file, pdf_output):
+         '--margin-top', '20mm',
+         '--margin-bottom', '20mm',
+         '--margin-left', '15mm',
+         '--margin-right', '15mm',
+         '--encoding', 'UTF-8',
++        '--zoom', str(zoom_level),
+         '--footer-center', '[page]/[toPage]',
+         '--footer-font-size', '10',
+         '--quiet',
+         '--disable-smart-shrinking',
+         html_file,
+-- 
+2.34.1

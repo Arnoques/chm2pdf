@@ -1,4 +1,4 @@
-name: CHM to PDF Converter 1.0bate
+name: CHM to PDF Converter 1.0_bate
 
 on:
   workflow_dispatch:

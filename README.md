@@ -1,3 +1,9 @@
+> **9base status: Historical Downstream.** Historical Downstream of [Arnoques/chm2pdf](https://github.com/Arnoques/chm2pdf). Upstream authors Massimo Sandal and Chris Karakas wrote the converter; Süleyman Poyraz added verified Python 3 compatibility changes in 2020. This downstream is no longer actively maintained. Original usage and attribution remain below.
+>
+> Documentation reconstructed from repository history on 8 October 2026. See [9base provenance and patch notes](9BASE.md).
+
+---
+
 chm2pdf
 =======
 A Python script that converts a CHM file into a single PDF file.
